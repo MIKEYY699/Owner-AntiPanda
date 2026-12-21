@@ -1,0 +1,232 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:get/get.dart';
+
+import '../../controllers/menu_manager_controller.dart';
+import '../../core/app_theme.dart';
+import '../../core/helpers.dart';
+import '../../data/models/menu_models.dart';
+import '../../widgets/common_widgets.dart';
+
+class MenuItemFormView extends StatefulWidget {
+  const MenuItemFormView({super.key, this.item});
+
+  final MenuItemModel? item; // null = adding a new dish
+
+  @override
+  State<MenuItemFormView> createState() => _MenuItemFormViewState();
+}
+
+class _MenuItemFormViewState extends State<MenuItemFormView> {
+  final _formKey = GlobalKey<FormState>();
+  final MenuManagerController _menu = Get.find<MenuManagerController>();
+
+  final _name = TextEditingController();
+  final _description = TextEditingController();
+  final _price = TextEditingController();
+  final _promo = TextEditingController();
+  final _image = TextEditingController();
+  String _categoryId = '';
+  String _stock = 'in';
+  bool _popular = false;
+
+  bool get _isEdit => widget.item != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final item = widget.item;
+    if (item != null) {
+      _name.text = item.name;
+      _description.text = item.description;
+      _price.text = '${item.price}';
+      _promo.text = item.promoPrice == null ? '' : '${item.promoPrice}';
+      _image.text = item.image;
+      _categoryId = item.categoryId;
+      _stock = item.stock;
+      _popular = item.popular;
+    } else if (_menu.selectedCategoryId.value.isNotEmpty) {
+      _categoryId = _menu.selectedCategoryId.value;
+    } else if (_menu.categories.isNotEmpty) {
+      _categoryId = _menu.categories.first.id;
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_name, _description, _price, _promo, _image]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _clearForm() {
+    _formKey.currentState?.reset();
+    _name.clear();
+    _description.clear();
+    _price.clear();
+    _promo.clear();
+    _image.clear();
+    setState(() {
+      _stock = 'in';
+      _popular = false;
+      // keep the selected category so adding multiple dishes is faster
+      if (_categoryId.isEmpty && _menu.categories.isNotEmpty) {
+        _categoryId = _menu.selectedCategoryId.value.isNotEmpty
+            ? _menu.selectedCategoryId.value
+            : _menu.categories.first.id;
+      }
+    });
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    final promoText = _promo.text.trim();
+    final ok = await _menu.saveItem(
+      existing: widget.item,
+      name: _name.text,
+      description: _description.text,
+      price: int.parse(_price.text.trim()),
+      promoPrice: promoText.isEmpty ? null : int.parse(promoText),
+      image: _image.text,
+      categoryId: _categoryId,
+      stock: _stock,
+      popular: _popular,
+    );
+    if (!ok || !mounted) return;
+    if (_isEdit) {
+      await showSavedDialog(
+        title: 'Dish updated',
+        message: '"${_name.text.trim()}" has been updated successfully.',
+        buttonLabel: 'Done',
+      );
+      Get.back();
+    } else {
+      final savedName = _name.text.trim();
+      _clearForm();
+      await showSavedDialog(
+        title: 'Dish added',
+        message: '"$savedName" was saved to your menu.',
+        buttonLabel: 'Add another',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: buildAppBar(title: _isEdit ? 'Edit dish' : 'Add dish'),
+      body: SafeArea(
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+            children: [
+              TextFormField(
+                controller: _name,
+                textCapitalization: TextCapitalization.words,
+                decoration: inputDeco('Dish name', icon: Icons.fastfood_outlined),
+                validator: (v) => (v ?? '').trim().isEmpty ? 'Enter the dish name' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _description,
+                maxLines: 3,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: inputDeco('Description (optional)', hint: 'What makes it special?'),
+              ),
+              const SectionTitle('Category'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final c in _menu.categories)
+                    ChoiceChip(
+                      label: Text(c.label),
+                      selected: _categoryId == c.id,
+                      onSelected: (_) => setState(() => _categoryId = c.id),
+                    ),
+                ],
+              ),
+              const SectionTitle('Price'),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _price,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: inputDeco('Price', prefixText: 'Rs '),
+                      validator: (v) {
+                        final n = int.tryParse((v ?? '').trim());
+                        return (n == null || n <= 0) ? 'Enter a price' : null;
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _promo,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: inputDeco('Discount price', hint: 'optional', prefixText: 'Rs '),
+                      validator: (v) {
+                        final text = (v ?? '').trim();
+                        if (text.isEmpty) return null;
+                        final promo = int.tryParse(text);
+                        final price = int.tryParse(_price.text.trim());
+                        if (promo == null || promo <= 0) return 'Enter a number';
+                        if (price != null && promo >= price) return 'Must be below price';
+                        return null;
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SectionTitle('Availability'),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'in', label: Text('In stock')),
+                    ButtonSegment(value: 'low', label: Text('Low')),
+                    ButtonSegment(value: 'out', label: Text('Sold out')),
+                  ],
+                  selected: {_stock},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (s) => setState(() => _stock = s.first),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Popular dish'),
+                subtitle: const Text('Highlight it with a flame badge'),
+                value: _popular,
+                activeColor: AppColors.primary,
+                onChanged: (v) => setState(() => _popular = v),
+              ),
+              const SectionTitle('Photo'),
+              TextFormField(
+                controller: _image,
+                keyboardType: TextInputType.url,
+                decoration: inputDeco('Photo link (optional)', hint: 'https://...', icon: Icons.image_outlined),
+                onChanged: (_) => setState(() {}),
+              ),
+              if (_image.text.trim().isNotEmpty) ...[
+                const SizedBox(height: 10),
+                NetImage(url: _image.text.trim(), width: double.infinity, height: 160, radius: 14),
+              ],
+              const SizedBox(height: 24),
+              Obx(() => PrimaryButton(
+                    label: _isEdit ? 'Save changes' : 'Add dish',
+                    loading: _menu.isSaving.value,
+                    onPressed: _save,
+                  )),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

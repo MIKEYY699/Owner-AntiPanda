@@ -1,0 +1,119 @@
+import 'package:get/get.dart';
+
+import '../core/helpers.dart';
+import '../data/models/offer_models.dart';
+import '../data/repositories/offer_repository.dart';
+import 'restaurant_controller.dart';
+
+/// Deals shown to customers, plus the optional discount code behind a deal.
+class OffersController extends GetxController {
+  OffersController(this._repo, this._restaurant);
+
+  final OfferRepository _repo;
+  final RestaurantController _restaurant;
+
+  final offers = <OfferModel>[].obs;
+  final coupons = <CouponModel>[].obs;
+  final isLoading = true.obs;
+  final isSaving = false.obs;
+
+  String get _rid => _restaurant.id ?? '';
+
+  @override
+  void onReady() {
+    super.onReady();
+    load();
+  }
+
+  Future<void> load({bool silent = false}) async {
+    if (_rid.isEmpty) {
+      isLoading.value = false;
+      return;
+    }
+    if (!silent) isLoading.value = true;
+    try {
+      offers.assignAll(await _repo.fetchOffers(_rid));
+      coupons.assignAll(await _repo.fetchCoupons(_rid));
+    } catch (e) {
+      showError(e);
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  CouponModel? couponFor(String? code) {
+    if (code == null) return null;
+    final i = coupons.indexWhere((c) => c.code == code);
+    return i == -1 ? null : coupons[i];
+  }
+
+  Future<bool> saveOffer({
+    OfferModel? existing,
+    required String title,
+    required String description,
+    required String expiresIn,
+    required String tone,
+    DiscountInput? discount,
+  }) async {
+    isSaving.value = true;
+    try {
+      final oldCode = existing?.code;
+
+      if (discount != null) {
+        final couponData = <String, dynamic>{
+          'kind': discount.kind,
+          'value': discount.value,
+          'max_discount': discount.kind == 'percent' ? discount.maxDiscount : null,
+          'min_spend': discount.minSpend,
+          'description': CouponModel.describe(
+            kind: discount.kind,
+            value: discount.value,
+            maxDiscount: discount.maxDiscount,
+            minSpend: discount.minSpend,
+          ),
+        };
+        if (oldCode == discount.code) {
+          await _repo.updateCoupon(discount.code, couponData);
+        } else {
+          await _repo.addCoupon({...couponData, 'code': discount.code, 'restaurant_id': _rid});
+        }
+      }
+
+      final offerData = <String, dynamic>{
+        'title': title.trim(),
+        'description': description.trim(),
+        'expires_in': expiresIn.trim(),
+        'tone': tone,
+        'code': discount?.code,
+        'min_spend': discount?.minSpend,
+      };
+      if (existing == null) {
+        await _repo.addOffer({...offerData, 'restaurant_id': _rid, 'sort_order': offers.length});
+      } else {
+        await _repo.updateOffer(existing.id, offerData);
+      }
+
+      if (oldCode != null && oldCode != discount?.code) {
+        await _repo.deleteCoupon(oldCode);
+      }
+
+      await load(silent: true);
+      return true;
+    } catch (e) {
+      showError(e);
+      return false;
+    } finally {
+      isSaving.value = false;
+    }
+  }
+
+  Future<void> deleteOffer(OfferModel offer) async {
+    try {
+      await _repo.deleteOffer(offer.id);
+      if (offer.code != null) await _repo.deleteCoupon(offer.code!);
+      await load(silent: true);
+    } catch (e) {
+      showError(e);
+    }
+  }
+}
