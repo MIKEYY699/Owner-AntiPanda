@@ -5,6 +5,38 @@ import '../models/offer_models.dart';
 class OfferRepository {
   SupabaseClient get _db => Supabase.instance.client;
 
+  RealtimeChannel subscribe(
+    String restaurantId, {
+    required void Function() onChange,
+  }) {
+    final filter = PostgresChangeFilter(
+      type: PostgresChangeFilterType.eq,
+      column: 'restaurant_id',
+      value: restaurantId,
+    );
+    return _db
+        .channel('owner-offers-$restaurantId')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'offers',
+          filter: filter,
+          callback: (payload) => onChange(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'coupons',
+          filter: filter,
+          callback: (payload) => onChange(),
+        )
+        .subscribe();
+  }
+
+  Future<void> unsubscribe(RealtimeChannel channel) async {
+    await _db.removeChannel(channel);
+  }
+
   Future<List<OfferModel>> fetchOffers(String restaurantId) async {
     final rows = await _db
         .from('offers')

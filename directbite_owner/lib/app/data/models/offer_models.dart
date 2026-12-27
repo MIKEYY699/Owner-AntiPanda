@@ -45,6 +45,9 @@ class CouponModel {
     required this.minSpend,
     required this.description,
     required this.active,
+    this.expiresAt,
+    this.maxUses,
+    this.maxUsesPerCustomer,
   });
 
   final String code;
@@ -54,6 +57,9 @@ class CouponModel {
   final int minSpend;
   final String description;
   final bool active;
+  final DateTime? expiresAt;
+  final int? maxUses;
+  final int? maxUsesPerCustomer;
 
   factory CouponModel.fromMap(Map<String, dynamic> m) => CouponModel(
         code: m['code'] as String,
@@ -63,6 +69,9 @@ class CouponModel {
         minSpend: asInt(m['min_spend']),
         description: (m['description'] as String?) ?? '',
         active: (m['active'] as bool?) ?? true,
+        expiresAt: m['expires_at'] == null ? null : DateTime.tryParse(m['expires_at'] as String)?.toLocal(),
+        maxUses: m['max_uses'] == null ? null : asInt(m['max_uses']),
+        maxUsesPerCustomer: m['max_uses_per_customer'] == null ? null : asInt(m['max_uses_per_customer']),
       );
 
   /// Plain-English description such as "10% off, up to Rs 250, on orders above Rs 1000".
@@ -87,6 +96,9 @@ class DiscountInput {
     required this.value,
     this.maxDiscount,
     required this.minSpend,
+    this.expiresAt,
+    this.maxUses,
+    this.maxUsesPerCustomer,
   });
 
   final String code;
@@ -94,4 +106,7 @@ class DiscountInput {
   final int value;
   final int? maxDiscount;
   final int minSpend;
+  final DateTime? expiresAt;
+  final int? maxUses;
+  final int? maxUsesPerCustomer;
 }

@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:get/get.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/helpers.dart';
 import '../data/models/menu_models.dart';
@@ -18,12 +22,37 @@ class MenuManagerController extends GetxController {
   final isSaving = false.obs;
   final selectedCategoryId = ''.obs; // empty = show everything
 
+  RealtimeChannel? _channel;
+  Timer? _reloadDebounce;
+
   String get _rid => _restaurant.id ?? '';
 
   @override
   void onReady() {
     super.onReady();
+    _listen();
     load();
+  }
+
+  @override
+  void onClose() {
+    _reloadDebounce?.cancel();
+    final channel = _channel;
+    if (channel != null) _repo.unsubscribe(channel);
+    super.onClose();
+  }
+
+  void _listen() {
+    if (_rid.isEmpty) return;
+    _channel = _repo.subscribe(_rid, onChange: _scheduleReload);
+  }
+
+  void _scheduleReload() {
+    _reloadDebounce?.cancel();
+    _reloadDebounce = Timer(
+      const Duration(milliseconds: 700),
+      () => load(silent: true),
+    );
   }
 
   Future<void> load({bool silent = false}) async {
@@ -110,6 +139,8 @@ class MenuManagerController extends GetxController {
     required String categoryId,
     required String stock,
     required bool popular,
+    required List<MenuOptionModel> sizes,
+    required List<MenuOptionModel> addOns,
   }) async {
     isSaving.value = true;
     try {
@@ -123,9 +154,15 @@ class MenuManagerController extends GetxController {
         'alt': name.trim(),
         'stock': stock,
         'popular': popular,
+        'sizes': sizes.map((option) => option.toMap()).toList(),
+        'add_ons': addOns.map((option) => option.toMap()).toList(),
       };
       if (existing == null) {
-        await _repo.addItem({...data, 'restaurant_id': _rid, 'sort_order': items.length});
+        await _repo.addItem({
+          ...data,
+          'restaurant_id': _rid,
+          'sort_order': items.length,
+        });
       } else {
         await _repo.updateItem(existing.id, data);
       }
@@ -136,6 +173,46 @@ class MenuManagerController extends GetxController {
       return false;
     } finally {
       isSaving.value = false;
+    }
+  }
+
+  Future<String?> uploadImage({
+    required String fileName,
+    required Uint8List bytes,
+    required String? contentType,
+  }) async {
+    final restaurantId = _rid;
+    if (restaurantId.isEmpty) {
+      showError(
+        Exception('Your restaurant could not be found. Please try again.'),
+      );
+      return null;
+    }
+
+    final extension = fileName.contains('.')
+        ? fileName.split('.').last.toLowerCase()
+        : 'jpg';
+    const allowedExtensions = {'jpg', 'jpeg', 'png', 'webp', 'heic', 'gif'};
+    final safeExtension = allowedExtensions.contains(extension)
+        ? extension
+        : 'jpg';
+    final mimeType = contentType?.startsWith('image/') == true
+        ? contentType!
+        : switch (safeExtension) {
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'heic' => 'image/heic',
+            'gif' => 'image/gif',
+            _ => 'image/jpeg',
+          };
+    final path =
+        '$restaurantId/${DateTime.now().microsecondsSinceEpoch}.$safeExtension';
+
+    try {
+      return await _repo.uploadImage(path, bytes, mimeType);
+    } catch (e) {
+      showError(e);
+      return null;
     }
   }
 

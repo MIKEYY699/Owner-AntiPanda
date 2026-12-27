@@ -16,6 +16,7 @@ class RestaurantController extends GetxController {
 
   final Rxn<RestaurantModel> restaurant = Rxn<RestaurantModel>();
   final isSaving = false.obs;
+  RealtimeChannel? _channel;
 
   String? get id => restaurant.value?.id;
 
@@ -23,10 +24,49 @@ class RestaurantController extends GetxController {
     final uid = Supabase.instance.client.auth.currentUser?.id;
     if (uid == null) return null;
     restaurant.value = await _repo.fetchMine(uid);
+    _listen();
     return restaurant.value;
   }
 
-  void clear() => restaurant.value = null;
+  void clear() {
+    _stopListening();
+    restaurant.value = null;
+  }
+
+  // When the admin approves, pauses or edits this restaurant, update the app at once.
+  void _listen() {
+    _stopListening();
+    final restaurantId = restaurant.value?.id;
+    if (restaurantId == null) return;
+    _channel = Supabase.instance.client
+        .channel('my-restaurant-$restaurantId')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.update,
+          schema: 'public',
+          table: 'restaurants',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'id',
+            value: restaurantId,
+          ),
+          callback: (payload) {
+            try {
+              restaurant.value = RestaurantModel.fromMap(
+                Map<String, dynamic>.from(payload.newRecord),
+              );
+            } catch (_) {
+              // Ignore a malformed update; the next refresh will fix it.
+            }
+          },
+        )
+        .subscribe();
+  }
+
+  void _stopListening() {
+    final channel = _channel;
+    if (channel != null) Supabase.instance.client.removeChannel(channel);
+    _channel = null;
+  }
 
   Future<void> setStatus(String status) async {
     final current = restaurant.value;

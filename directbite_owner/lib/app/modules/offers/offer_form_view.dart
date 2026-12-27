@@ -31,6 +31,9 @@ class _OfferFormViewState extends State<OfferFormView> {
   String _tone = 'primary';
   bool _useCode = false;
   String _kind = 'percent';
+  DateTime? _expiresAt;
+  final _maxUses = TextEditingController();
+  final _maxUsesPerCustomer = TextEditingController();
 
   bool get _isEdit => widget.offer != null;
 
@@ -51,13 +54,16 @@ class _OfferFormViewState extends State<OfferFormView> {
         _value.text = '${coupon.value}';
         _maxDiscount.text = coupon.maxDiscount == null ? '' : '${coupon.maxDiscount}';
         _minSpend.text = '${coupon.minSpend}';
+        _expiresAt = coupon.expiresAt;
+        _maxUses.text = coupon.maxUses == null ? '' : '${coupon.maxUses}';
+        _maxUsesPerCustomer.text = coupon.maxUsesPerCustomer == null ? '' : '${coupon.maxUsesPerCustomer}';
       }
     }
   }
 
   @override
   void dispose() {
-    for (final c in [_title, _description, _expires, _code, _value, _maxDiscount, _minSpend]) {
+    for (final c in [_title, _description, _expires, _code, _value, _maxDiscount, _minSpend, _maxUses, _maxUsesPerCustomer]) {
       c.dispose();
     }
     super.dispose();
@@ -72,7 +78,10 @@ class _OfferFormViewState extends State<OfferFormView> {
     _value.clear();
     _maxDiscount.clear();
     _minSpend.text = '0';
+    _maxUses.clear();
+    _maxUsesPerCustomer.clear();
     setState(() {
+      _expiresAt = null;
       _tone = 'primary';
       _useCode = false;
       _kind = 'percent';
@@ -91,6 +100,9 @@ class _OfferFormViewState extends State<OfferFormView> {
         value: int.parse(_value.text.trim()),
         maxDiscount: (_kind == 'percent' && maxText.isNotEmpty) ? int.parse(maxText) : null,
         minSpend: int.tryParse(_minSpend.text.trim()) ?? 0,
+        expiresAt: _expiresAt,
+        maxUses: _positive(_maxUses.text),
+        maxUsesPerCustomer: _positive(_maxUsesPerCustomer.text),
       );
     }
 
@@ -98,7 +110,7 @@ class _OfferFormViewState extends State<OfferFormView> {
       existing: widget.offer,
       title: _title.text,
       description: _description.text,
-      expiresIn: _expires.text,
+      expiresIn: _expiresText(),
       tone: _tone,
       discount: discount,
     );
@@ -119,6 +131,35 @@ class _OfferFormViewState extends State<OfferFormView> {
         buttonLabel: 'Add another',
       );
     }
+  }
+
+  static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  String _formatDate(DateTime d) => '${d.day} ${_months[d.month - 1]} ${d.year}';
+
+  static int? _positive(String text) {
+    final n = int.tryParse(text.trim());
+    return (n != null && n > 0) ? n : null;
+  }
+
+  Future<void> _pickExpiry() async {
+    final now = DateTime.now();
+    final current = _expiresAt;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: (current != null && current.isAfter(now)) ? current : now.add(const Duration(days: 7)),
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 730)),
+    );
+    if (picked == null) return;
+    // The code keeps working until the END of the chosen day.
+    setState(() => _expiresAt = DateTime(picked.year, picked.month, picked.day, 23, 59, 59));
+  }
+
+  // If the owner picked an end date but left "How long is it valid?" empty, fill it in for them.
+  String _expiresText() {
+    if (_expires.text.trim().isNotEmpty || !_useCode || _expiresAt == null) return _expires.text;
+    return 'Ends ${_formatDate(_expiresAt!)}';
   }
 
   @override
@@ -235,6 +276,54 @@ class _OfferFormViewState extends State<OfferFormView> {
                     decoration: inputDeco('Maximum discount (optional)', prefixText: 'Rs '),
                   ),
                 ],
+                const SizedBox(height: 12),
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: _pickExpiry,
+                  child: InputDecorator(
+                    decoration: inputDeco('Code valid until (optional)', icon: Icons.event_outlined),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _expiresAt == null ? 'No end date' : _formatDate(_expiresAt!),
+                            style: TextStyle(color: _expiresAt == null ? AppColors.muted : AppColors.text),
+                          ),
+                        ),
+                        if (_expiresAt != null)
+                          InkWell(
+                            onTap: () => setState(() => _expiresAt = null),
+                            child: const Padding(
+                              padding: EdgeInsets.all(4),
+                              child: Icon(Icons.close, size: 18),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _maxUses,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        decoration: inputDeco('Total uses (optional)', hint: 'Unlimited'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _maxUsesPerCustomer,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        decoration: inputDeco('Per customer (optional)', hint: 'Unlimited'),
+                      ),
+                    ),
+                  ],
+                ),
               ],
               const SizedBox(height: 24),
               Obx(() => PrimaryButton(

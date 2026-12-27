@@ -14,6 +14,7 @@ class LoginView extends StatefulWidget {
 
 class _LoginViewState extends State<LoginView> {
   final _formKey = GlobalKey<FormState>();
+  final _emailFieldKey = GlobalKey<FormFieldState<String>>();
   final _email = TextEditingController();
   final _password = TextEditingController();
   final AuthController _auth = Get.find<AuthController>();
@@ -35,6 +36,12 @@ class _LoginViewState extends State<LoginView> {
     } else {
       _auth.signIn(_email.text, _password.text);
     }
+  }
+
+  Future<void> _forgotPassword() async {
+    if (!(_emailFieldKey.currentState?.validate() ?? false)) return;
+    FocusScope.of(context).unfocus();
+    await _auth.sendPasswordResetEmail(_email.text);
   }
 
   @override
@@ -59,14 +66,21 @@ class _LoginViewState extends State<LoginView> {
                           color: AppColors.primary,
                           borderRadius: BorderRadius.circular(22),
                         ),
-                        child: const Icon(Icons.storefront_rounded, color: Colors.white, size: 40),
+                        child: const Icon(
+                          Icons.storefront_rounded,
+                          color: Colors.white,
+                          size: 40,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 20),
                     const Text(
                       'DirectBite Owner',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+                      style: TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -78,13 +92,16 @@ class _LoginViewState extends State<LoginView> {
                     ),
                     const SizedBox(height: 28),
                     TextFormField(
+                      key: _emailFieldKey,
                       controller: _email,
                       keyboardType: TextInputType.emailAddress,
                       autofillHints: const [AutofillHints.email],
                       decoration: inputDeco('Email', icon: Icons.mail_outline),
                       validator: (v) {
                         final value = (v ?? '').trim();
-                        if (value.isEmpty || !value.contains('@') || !value.contains('.')) {
+                        if (value.isEmpty ||
+                            !value.contains('@') ||
+                            !value.contains('.')) {
                           return 'Enter a valid email';
                         }
                         return null;
@@ -94,28 +111,55 @@ class _LoginViewState extends State<LoginView> {
                     TextFormField(
                       controller: _password,
                       obscureText: _hidePassword,
-                      decoration: inputDeco('Password', icon: Icons.lock_outline).copyWith(
-                        suffixIcon: IconButton(
-                          icon: Icon(_hidePassword ? Icons.visibility_off : Icons.visibility),
-                          onPressed: () => setState(() => _hidePassword = !_hidePassword),
-                        ),
-                      ),
-                      validator: (v) =>
-                          (v ?? '').length < 6 ? 'Use at least 6 characters' : null,
+                      decoration:
+                          inputDeco(
+                            'Password',
+                            icon: Icons.lock_outline,
+                          ).copyWith(
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                _hidePassword
+                                    ? Icons.visibility_off
+                                    : Icons.visibility,
+                              ),
+                              onPressed: () => setState(
+                                () => _hidePassword = !_hidePassword,
+                              ),
+                            ),
+                          ),
+                      validator: (v) => (v ?? '').length < 6
+                          ? 'Use at least 6 characters'
+                          : null,
                       onFieldSubmitted: (_) => _submit(),
                     ),
+                    if (!_signUp)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Obx(
+                          () => TextButton(
+                            onPressed: _auth.isLoading.value
+                                ? null
+                                : _forgotPassword,
+                            child: const Text('Forgot password?'),
+                          ),
+                        ),
+                      ),
                     const SizedBox(height: 22),
-                    Obx(() => PrimaryButton(
-                          label: _signUp ? 'Create account' : 'Sign in',
-                          loading: _auth.isLoading.value,
-                          onPressed: _submit,
-                        )),
+                    Obx(
+                      () => PrimaryButton(
+                        label: _signUp ? 'Create account' : 'Sign in',
+                        loading: _auth.isLoading.value,
+                        onPressed: _submit,
+                      ),
+                    ),
                     const SizedBox(height: 10),
                     TextButton(
                       onPressed: () => setState(() => _signUp = !_signUp),
-                      child: Text(_signUp
-                          ? 'Already have an account? Sign in'
-                          : 'New here? Create an account'),
+                      child: Text(
+                        _signUp
+                            ? 'Already have an account? Sign in'
+                            : 'New here? Create an account',
+                      ),
                     ),
                   ],
                 ),

@@ -8,8 +8,22 @@ import '../../data/models/menu_models.dart';
 import '../../widgets/common_widgets.dart';
 import 'menu_item_form_view.dart';
 
-class MenuView extends StatelessWidget {
+class MenuView extends StatefulWidget {
   const MenuView({super.key});
+
+  @override
+  State<MenuView> createState() => _MenuViewState();
+}
+
+class _MenuViewState extends State<MenuView> {
+  final _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +49,9 @@ class MenuView extends StatelessWidget {
         label: const Text('Add dish'),
         onPressed: () {
           if (controller.categories.isEmpty) {
-            showError('Add a category first (for example "Mains"), then add dishes to it.');
+            showError(
+              'Add a category first (for example "Mains"), then add dishes to it.',
+            );
             _openCategories(controller);
           } else {
             Get.to(() => const MenuItemFormView());
@@ -43,8 +59,12 @@ class MenuView extends StatelessWidget {
         },
       ),
       body: Obx(() {
-        if (controller.isLoading.value && controller.items.isEmpty && controller.categories.isEmpty) {
-          return const Center(child: CircularProgressIndicator(color: AppColors.primary));
+        if (controller.isLoading.value &&
+            controller.items.isEmpty &&
+            controller.categories.isEmpty) {
+          return const Center(
+            child: CircularProgressIndicator(color: AppColors.primary),
+          );
         }
         if (controller.categories.isEmpty) {
           return EmptyState(
@@ -55,20 +75,56 @@ class MenuView extends StatelessWidget {
             onAction: () => _openCategories(controller),
           );
         }
-        final shown = controller.visibleItems;
+        final query = _searchQuery;
+        final shown = controller.visibleItems.where((item) {
+          if (query.isEmpty) return true;
+          return item.name.toLowerCase().contains(query) ||
+              item.description.toLowerCase().contains(query) ||
+              controller
+                  .categoryName(item.categoryId)
+                  .toLowerCase()
+                  .contains(query);
+        }).toList();
         return Column(
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: TextField(
+                controller: _searchController,
+                decoration: inputDeco('Search dishes', icon: Icons.search)
+                    .copyWith(
+                      suffixIcon: _searchController.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Clear search',
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _searchQuery = '');
+                              },
+                              icon: const Icon(Icons.close),
+                            ),
+                    ),
+                onChanged: (value) =>
+                    setState(() => _searchQuery = value.trim().toLowerCase()),
+              ),
+            ),
             SizedBox(
               height: 50,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 children: [
-                  _chip('All', controller.selectedCategoryId.value.isEmpty,
-                      () => controller.selectedCategoryId.value = ''),
+                  _chip(
+                    'All',
+                    controller.selectedCategoryId.value.isEmpty,
+                    () => controller.selectedCategoryId.value = '',
+                  ),
                   for (final c in controller.categories)
-                    _chip(c.label, controller.selectedCategoryId.value == c.id,
-                        () => controller.selectedCategoryId.value = c.id),
+                    _chip(
+                      c.label,
+                      controller.selectedCategoryId.value == c.id,
+                      () => controller.selectedCategoryId.value = c.id,
+                    ),
                 ],
               ),
             ),
@@ -79,13 +135,17 @@ class MenuView extends StatelessWidget {
                 child: shown.isEmpty
                     ? ListView(
                         physics: const AlwaysScrollableScrollPhysics(),
-                        children: const [
+                        children: [
                           SizedBox(
                             height: 360,
                             child: EmptyState(
                               icon: Icons.fastfood_outlined,
-                              title: 'No dishes here yet',
-                              message: 'Tap "Add dish" to create your first one.',
+                              title: query.isEmpty
+                                  ? 'No dishes here yet'
+                                  : 'No matching dishes',
+                              message: query.isEmpty
+                                  ? 'Tap "Add dish" to create your first one.'
+                                  : 'Try another dish name, description, or category.',
                             ),
                           ),
                         ],
@@ -129,41 +189,55 @@ class MenuView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Categories', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const Text(
+              'Categories',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            ),
             const SizedBox(height: 4),
-            const Text('Group your dishes, for example Starters, Mains, Drinks.',
-                style: TextStyle(color: AppColors.muted)),
+            const Text(
+              'Group your dishes, for example Starters, Mains, Drinks.',
+              style: TextStyle(color: AppColors.muted),
+            ),
             const SizedBox(height: 8),
             Flexible(
-              child: Obx(() => ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final c in controller.categories)
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(c.label, style: const TextStyle(fontWeight: FontWeight.w600)),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit_outlined),
-                                onPressed: () => _categoryDialog(controller, existing: c),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline, color: AppColors.danger),
-                                onPressed: () async {
-                                  final ok = await confirmDialog(
-                                    'Delete "${c.label}"?',
-                                    'All dishes inside this category will be deleted too.',
-                                  );
-                                  if (ok) controller.deleteCategory(c);
-                                },
-                              ),
-                            ],
-                          ),
+              child: Obx(
+                () => ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final c in controller.categories)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          c.label,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
-                    ],
-                  )),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.edit_outlined),
+                              onPressed: () =>
+                                  _categoryDialog(controller, existing: c),
+                            ),
+                            IconButton(
+                              icon: const Icon(
+                                Icons.delete_outline,
+                                color: AppColors.danger,
+                              ),
+                              onPressed: () async {
+                                final ok = await confirmDialog(
+                                  'Delete "${c.label}"?',
+                                  'All dishes inside this category will be deleted too.',
+                                );
+                                if (ok) controller.deleteCategory(c);
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
             const SizedBox(height: 8),
             FilledButton.icon(
@@ -178,7 +252,10 @@ class MenuView extends StatelessWidget {
     );
   }
 
-  Future<void> _categoryDialog(MenuManagerController controller, {MenuCategoryModel? existing}) async {
+  Future<void> _categoryDialog(
+    MenuManagerController controller, {
+    MenuCategoryModel? existing,
+  }) async {
     final text = TextEditingController(text: existing?.label ?? '');
     final saved = await Get.dialog<bool>(
       AlertDialog(
@@ -190,7 +267,10 @@ class MenuView extends StatelessWidget {
           decoration: inputDeco('Name', hint: 'Mains'),
         ),
         actions: [
-          TextButton(onPressed: () => Get.back(result: false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Get.back(result: false),
+            child: const Text('Cancel'),
+          ),
           TextButton(
             onPressed: () => Get.back(result: text.text.trim().isNotEmpty),
             child: const Text('Save'),
@@ -219,9 +299,17 @@ class _ItemTile extends StatelessWidget {
 
     StatusPill? stockPill;
     if (item.stock == 'out') {
-      stockPill = const StatusPill(text: 'Sold out', color: AppColors.danger, background: AppColors.dangerSoft);
+      stockPill = const StatusPill(
+        text: 'Sold out',
+        color: AppColors.danger,
+        background: AppColors.dangerSoft,
+      );
     } else if (item.stock == 'low') {
-      stockPill = const StatusPill(text: 'Low stock', color: AppColors.warning, background: AppColors.warningSoft);
+      stockPill = const StatusPill(
+        text: 'Low stock',
+        color: AppColors.warning,
+        background: AppColors.warningSoft,
+      );
     }
 
     return AppCard(
@@ -241,35 +329,61 @@ class _ItemTile extends StatelessWidget {
                 Row(
                   children: [
                     Flexible(
-                      child: Text(item.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                      child: Text(
+                        item.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
+                      ),
                     ),
                     if (item.popular)
                       const Padding(
                         padding: EdgeInsets.only(left: 6),
-                        child: Icon(Icons.local_fire_department, size: 16, color: AppColors.warning),
+                        child: Icon(
+                          Icons.local_fire_department,
+                          size: 16,
+                          color: AppColors.warning,
+                        ),
                       ),
                   ],
                 ),
                 if (item.description.isNotEmpty)
-                  Text(item.description,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                  Text(
+                    item.description,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 13,
+                    ),
+                  ),
                 const SizedBox(height: 6),
                 Row(
                   children: [
                     if (item.hasDiscount) ...[
-                      Text(money(item.promoPrice!),
-                          style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.primary)),
+                      Text(
+                        money(item.promoPrice!),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primary,
+                        ),
+                      ),
                       const SizedBox(width: 6),
-                      Text(money(item.price),
-                          style: const TextStyle(
-                              color: AppColors.muted, decoration: TextDecoration.lineThrough)),
+                      Text(
+                        money(item.price),
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          decoration: TextDecoration.lineThrough,
+                        ),
+                      ),
                     ] else
-                      Text(money(item.price), style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text(
+                        money(item.price),
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
                     const Spacer(),
                     if (stockPill != null) stockPill,
                   ],
@@ -284,7 +398,10 @@ class _ItemTile extends StatelessWidget {
               } else if (v == 'stock') {
                 controller.toggleSoldOut(item);
               } else if (v == 'delete') {
-                final ok = await confirmDialog('Delete "${item.name}"?', 'This cannot be undone.');
+                final ok = await confirmDialog(
+                  'Delete "${item.name}"?',
+                  'This cannot be undone.',
+                );
                 if (ok) controller.deleteItem(item);
               }
             },
@@ -296,7 +413,10 @@ class _ItemTile extends StatelessWidget {
               ),
               const PopupMenuItem(
                 value: 'delete',
-                child: Text('Delete', style: TextStyle(color: AppColors.danger)),
+                child: Text(
+                  'Delete',
+                  style: TextStyle(color: AppColors.danger),
+                ),
               ),
             ],
           ),

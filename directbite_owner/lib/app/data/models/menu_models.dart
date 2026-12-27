@@ -13,7 +13,8 @@ class MenuCategoryModel {
   final String label;
   final int sortOrder;
 
-  factory MenuCategoryModel.fromMap(Map<String, dynamic> m) => MenuCategoryModel(
+  factory MenuCategoryModel.fromMap(Map<String, dynamic> m) =>
+      MenuCategoryModel(
         id: m['id'] as String,
         restaurantId: m['restaurant_id'] as String,
         label: m['label'] as String,
@@ -34,6 +35,8 @@ class MenuItemModel {
     required this.stock,
     required this.popular,
     required this.sortOrder,
+    this.sizes = const [],
+    this.addOns = const [],
   });
 
   final String id;
@@ -47,21 +50,50 @@ class MenuItemModel {
   final String stock; // in | low | out
   final bool popular;
   final int sortOrder;
+  final List<MenuOptionModel> sizes;
+  final List<MenuOptionModel> addOns;
 
   bool get hasDiscount => promoPrice != null && promoPrice! < price;
   bool get soldOut => stock == 'out';
 
   factory MenuItemModel.fromMap(Map<String, dynamic> m) => MenuItemModel(
-        id: m['id'] as String,
-        restaurantId: m['restaurant_id'] as String,
-        categoryId: m['category_id'] as String,
-        name: m['name'] as String,
-        description: (m['description'] as String?) ?? '',
-        price: asInt(m['price']),
-        promoPrice: m['promo_price'] == null ? null : asInt(m['promo_price']),
-        image: (m['image'] as String?) ?? '',
-        stock: (m['stock'] as String?) ?? 'in',
-        popular: (m['popular'] as bool?) ?? false,
-        sortOrder: asInt(m['sort_order']),
-      );
+    id: m['id'] as String,
+    restaurantId: m['restaurant_id'] as String,
+    categoryId: m['category_id'] as String,
+    name: m['name'] as String,
+    description: (m['description'] as String?) ?? '',
+    price: asInt(m['price']),
+    promoPrice: m['promo_price'] == null ? null : asInt(m['promo_price']),
+    image: (m['image'] as String?) ?? '',
+    stock: (m['stock'] as String?) ?? 'in',
+    popular: (m['popular'] as bool?) ?? false,
+    sortOrder: asInt(m['sort_order']),
+    sizes: _parseOptions(m['sizes']),
+    addOns: _parseOptions(m['add_ons']),
+  );
+
+  static List<MenuOptionModel> _parseOptions(dynamic value) {
+    if (value is! List) return const [];
+    return value
+        .whereType<Map>()
+        .map(
+          (option) =>
+              MenuOptionModel.fromMap(Map<String, dynamic>.from(option)),
+        )
+        .toList();
+  }
+}
+
+class MenuOptionModel {
+  const MenuOptionModel({required this.name, required this.price});
+
+  final String name;
+  final int price;
+
+  factory MenuOptionModel.fromMap(Map<String, dynamic> map) => MenuOptionModel(
+    name: (map['name'] as String?) ?? '',
+    price: asInt(map['price']),
+  );
+
+  Map<String, dynamic> toMap() => {'name': name, 'price': price};
 }

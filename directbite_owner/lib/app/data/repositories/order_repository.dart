@@ -16,8 +16,22 @@ class OrderRepository {
     return rows.map((r) => OrderModel.fromMap(r)).toList();
   }
 
+  Future<OrderModel?> fetchById(String restaurantId, String orderId) async {
+    final row = await _db
+        .from('orders')
+        .select('*, order_items(*)')
+        .eq('restaurant_id', restaurantId)
+        .eq('id', orderId)
+        .maybeSingle();
+    return row == null ? null : OrderModel.fromMap(row);
+  }
+
   Future<void> updateStatus(String orderId, String status) async {
-    final rows = await _db.from('orders').update({'status': status}).eq('id', orderId).select('id');
+    final rows = await _db
+        .from('orders')
+        .update({'status': status})
+        .eq('id', orderId)
+        .select('id');
     if (rows.isEmpty) {
       throw Exception('This order could not be updated.');
     }

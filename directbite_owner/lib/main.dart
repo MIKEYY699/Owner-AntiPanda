@@ -6,6 +6,7 @@ import 'app/bindings/initial_binding.dart';
 import 'app/core/app_config.dart';
 import 'app/core/app_theme.dart';
 import 'app/routes/app_pages.dart';
+import 'app/services/push_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,6 +15,7 @@ Future<void> main() async {
     anonKey: AppConfig.supabaseKey,
   );
   runApp(const OwnerApp());
+  PushService.start();
 }
 
 class OwnerApp extends StatelessWidget {

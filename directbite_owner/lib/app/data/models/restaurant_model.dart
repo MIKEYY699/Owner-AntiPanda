@@ -22,6 +22,8 @@ class RestaurantModel {
     required this.zones,
     required this.closesAt,
     this.opensAt,
+    this.platformStatus = 'active',
+    this.statusReason,
   });
 
   final String id;
@@ -44,6 +46,8 @@ class RestaurantModel {
   final List<String> zones;
   final String closesAt;
   final String? opensAt;
+  final String platformStatus; // pending | active | paused | cancelled (set by the admin)
+  final String? statusReason;
 
   factory RestaurantModel.fromMap(Map<String, dynamic> m) => RestaurantModel(
         id: m['id'] as String,
@@ -66,5 +70,7 @@ class RestaurantModel {
         zones: asStringList(m['zones']),
         closesAt: (m['closes_at'] as String?) ?? '',
         opensAt: m['opens_at'] as String?,
+        platformStatus: (m['platform_status'] as String?) ?? 'active',
+        statusReason: m['status_reason'] as String?,
       );
 }

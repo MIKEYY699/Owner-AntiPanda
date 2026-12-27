@@ -33,6 +33,27 @@ StatusPill orderStatusPill(String status) {
   return StatusPill(text: OrderStatus.label(status), color: fg, background: bg);
 }
 
+Color orderCardAccent(String status) {
+  switch (status) {
+    case OrderStatus.placed:
+      return Colors.deepOrange;
+    case OrderStatus.confirmed:
+    case OrderStatus.preparing:
+      return AppColors.warning;
+    case OrderStatus.onTheWay:
+      return Colors.blue;
+    case OrderStatus.delivered:
+      return AppColors.success;
+    case OrderStatus.cancelled:
+      return AppColors.danger;
+    default:
+      return AppColors.border;
+  }
+}
+
+Color orderCardBackground(String status) =>
+    Color.alphaBlend(orderCardAccent(status).withAlpha(14), AppColors.surface);
+
 /// Full order card with action buttons (Orders tab).
 class OrderCard extends StatelessWidget {
   const OrderCard({super.key, required this.order});
@@ -51,9 +72,15 @@ class OrderCard extends StatelessWidget {
   Future<void> _invoice() async {
     final restaurant = Get.find<RestaurantController>().restaurant.value;
     final name = restaurant?.name ?? 'Restaurant';
-    final kind = order.status == OrderStatus.placed ? 'Customer Invoice' : 'Order Invoice';
+    final kind = order.status == OrderStatus.placed
+        ? 'Customer Invoice'
+        : 'Order Invoice';
     try {
-      await InvoiceService.generate(order: order, restaurantName: name, kind: kind);
+      await InvoiceService.generate(
+        order: order,
+        restaurantName: name,
+        kind: kind,
+      );
     } catch (e) {
       showError(e);
     }
@@ -65,23 +92,58 @@ class OrderCard extends StatelessWidget {
     final next = OrderStatus.next(order.status);
     final name = order.customerName;
     final phone = order.customerPhone;
+    final accent = orderCardAccent(order.status);
 
     return AppCard(
       margin: const EdgeInsets.only(bottom: 12),
+      backgroundColor: orderCardBackground(order.status),
+      borderColor: accent.withAlpha(100),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text('#${order.reference}',
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '#${order.reference}',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      dateTimeOf(order.placedAt),
+                      style: const TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              orderStatusPill(order.status),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    money(order.total),
+                    style: TextStyle(
+                      color: accent,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  orderStatusPill(order.status),
+                ],
+              ),
             ],
           ),
-          const SizedBox(height: 2),
-          Text(dateTimeOf(order.placedAt), style: const TextStyle(color: AppColors.muted, fontSize: 13)),
           const Divider(height: 22),
           for (final item in order.items)
             Padding(
@@ -92,37 +154,62 @@ class OrderCard extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text('${item.quantity} × ${item.name}',
-                            style: const TextStyle(fontWeight: FontWeight.w600)),
+                        child: Text(
+                          '${item.quantity} × ${item.name}',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
                       ),
-                      Text(money(item.lineTotal), style: const TextStyle(color: AppColors.muted)),
+                      Text(
+                        money(item.lineTotal),
+                        style: const TextStyle(color: AppColors.muted),
+                      ),
                     ],
                   ),
                   if (item.modifiers.isNotEmpty)
-                    Text(item.modifiers.join(', '),
-                        style: const TextStyle(color: AppColors.muted, fontSize: 12.5)),
+                    Text(
+                      item.modifiers.join(', '),
+                      style: const TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 12.5,
+                      ),
+                    ),
                   if (item.instructions.isNotEmpty)
-                    Text('Note: ${item.instructions}',
-                        style: const TextStyle(
-                            color: AppColors.muted, fontSize: 12.5, fontStyle: FontStyle.italic)),
+                    Text(
+                      'Note: ${item.instructions}',
+                      style: const TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 12.5,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
                 ],
               ),
             ),
           if (order.items.isEmpty)
-            const Text('Loading dishes…', style: TextStyle(color: AppColors.muted)),
+            const Text(
+              'Loading dishes…',
+              style: TextStyle(color: AppColors.muted),
+            ),
           const Divider(height: 22),
-          if ((name != null && name.isNotEmpty) || (phone != null && phone.isNotEmpty))
+          if ((name != null && name.isNotEmpty) ||
+              (phone != null && phone.isNotEmpty))
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Row(
                 children: [
-                  const Icon(Icons.person_outline, size: 18, color: AppColors.muted),
+                  const Icon(
+                    Icons.person_outline,
+                    size: 18,
+                    color: AppColors.muted,
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: Text([
-                      if (name != null && name.isNotEmpty) name,
-                      if (phone != null && phone.isNotEmpty) phone,
-                    ].join(' · ')),
+                    child: Text(
+                      [
+                        if (name != null && name.isNotEmpty) name,
+                        if (phone != null && phone.isNotEmpty) phone,
+                      ].join(' · '),
+                    ),
                   ),
                 ],
               ),
@@ -130,7 +217,11 @@ class OrderCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.place_outlined, size: 18, color: AppColors.muted),
+              const Icon(
+                Icons.place_outlined,
+                size: 18,
+                color: AppColors.muted,
+              ),
               const SizedBox(width: 6),
               Expanded(child: Text(order.deliveryAddress)),
             ],
@@ -138,7 +229,11 @@ class OrderCard extends StatelessWidget {
           const SizedBox(height: 6),
           Row(
             children: [
-              const Icon(Icons.payments_outlined, size: 18, color: AppColors.muted),
+              const Icon(
+                Icons.payments_outlined,
+                size: 18,
+                color: AppColors.muted,
+              ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -147,19 +242,24 @@ class OrderCard extends StatelessWidget {
                       : '${order.paymentMethod} · code ${order.couponCode}',
                 ),
               ),
-              Text(money(order.total),
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
             ],
           ),
-          if (order.status == OrderStatus.placed || order.status == OrderStatus.delivered) ...[
+          if (order.status == OrderStatus.placed ||
+              order.status == OrderStatus.delivered) ...[
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(
                 onPressed: _invoice,
                 icon: const Icon(Icons.receipt_long_outlined, size: 18),
-                label: Text(order.status == OrderStatus.placed ? 'Customer invoice' : 'Generate invoice'),
-                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+                label: Text(
+                  order.status == OrderStatus.placed
+                      ? 'Customer invoice'
+                      : 'Generate invoice',
+                ),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(44),
+                ),
               ),
             ),
           ],
@@ -174,17 +274,21 @@ class OrderCard extends StatelessWidget {
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.danger,
                         minimumSize: const Size.fromHeight(46),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
                       ),
-                      child: Text(order.status == OrderStatus.placed ? 'Reject' : 'Cancel'),
+                      child: const Text('Cancel'),
                     ),
                   ),
-                if (next != null && OrderStatus.canCancel(order.status)) const SizedBox(width: 10),
+                if (next != null && OrderStatus.canCancel(order.status))
+                  const SizedBox(width: 10),
                 if (next != null)
                   Expanded(
                     flex: 2,
                     child: FilledButton(
                       onPressed: () => controller.changeStatus(order, next),
-                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(52),
+                      ),
                       child: Text(OrderStatus.nextLabel(order.status)),
                     ),
                   ),
@@ -208,23 +312,33 @@ class OrderSummaryTile extends StatelessWidget {
     return AppCard(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
+      backgroundColor: orderCardBackground(order.status),
+      borderColor: orderCardAccent(order.status).withAlpha(100),
       child: Row(
         children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('#${order.reference}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                Text(
+                  '#${order.reference}',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
                 const SizedBox(height: 2),
-                Text('${timeOf(order.placedAt)} · ${order.itemCount} items',
-                    style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                Text(
+                  '${timeOf(order.placedAt)} · ${order.itemCount} items',
+                  style: const TextStyle(color: AppColors.muted, fontSize: 13),
+                ),
               ],
             ),
           ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(money(order.total), style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text(
+                money(order.total),
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
               const SizedBox(height: 4),
               orderStatusPill(order.status),
             ],

@@ -49,7 +49,7 @@ class OrderStatus {
   static String nextLabel(String s) {
     switch (s) {
       case placed:
-        return 'Accept order';
+        return 'Accept';
       case confirmed:
         return 'Start preparing';
       case preparing:
@@ -61,7 +61,8 @@ class OrderStatus {
     }
   }
 
-  static bool canCancel(String s) => s == placed || s == confirmed || s == preparing;
+  static bool canCancel(String s) =>
+      s == placed || s == confirmed || s == preparing;
 }
 
 class OrderItemModel {
@@ -80,15 +81,19 @@ class OrderItemModel {
   final int lineTotal;
 
   factory OrderItemModel.fromMap(Map<String, dynamic> m) => OrderItemModel(
-        name: m['name'] as String,
-        quantity: asInt(m['quantity'], 1),
-        instructions: (m['instructions'] as String?) ?? '',
-        modifiers: ((m['modifiers'] as List?) ?? const [])
-            .map((e) => e is Map ? (e['label'] ?? e['name'] ?? '').toString() : e.toString())
-            .where((s) => s.isNotEmpty)
-            .toList(),
-        lineTotal: asInt(m['line_total']),
-      );
+    name: m['name'] as String,
+    quantity: asInt(m['quantity'], 1),
+    instructions: (m['instructions'] as String?) ?? '',
+    modifiers: ((m['modifiers'] as List?) ?? const [])
+        .map(
+          (e) => e is Map
+              ? (e['label'] ?? e['name'] ?? '').toString()
+              : e.toString(),
+        )
+        .where((s) => s.isNotEmpty)
+        .toList(),
+    lineTotal: asInt(m['line_total']),
+  );
 }
 
 class OrderModel {
@@ -131,42 +136,42 @@ class OrderModel {
   int get itemCount => items.fold(0, (sum, i) => sum + i.quantity);
 
   factory OrderModel.fromMap(Map<String, dynamic> m) => OrderModel(
-        id: m['id'] as String,
-        reference: m['reference'] as String,
-        status: (m['status'] as String?) ?? OrderStatus.placed,
-        subtotal: asInt(m['subtotal']),
-        discount: asInt(m['discount']),
-        deliveryFee: asInt(m['delivery_fee']),
-        tax: asInt(m['tax']),
-        serviceFee: asInt(m['service_fee']),
-        total: asInt(m['total']),
-        couponCode: m['coupon_code'] as String?,
-        paymentMethod: (m['payment_method'] as String?) ?? '',
-        deliveryAddress: (m['delivery_address'] as String?) ?? '',
-        placedAt: asDate(m['placed_at']),
-        customerName: m['customer_name'] as String?,
-        customerPhone: m['customer_phone'] as String?,
-        items: ((m['order_items'] as List?) ?? const [])
-            .map((e) => OrderItemModel.fromMap(Map<String, dynamic>.from(e as Map)))
-            .toList(),
-      );
+    id: m['id'] as String,
+    reference: m['reference'] as String,
+    status: (m['status'] as String?) ?? OrderStatus.placed,
+    subtotal: asInt(m['subtotal']),
+    discount: asInt(m['discount']),
+    deliveryFee: asInt(m['delivery_fee']),
+    tax: asInt(m['tax']),
+    serviceFee: asInt(m['service_fee']),
+    total: asInt(m['total']),
+    couponCode: m['coupon_code'] as String?,
+    paymentMethod: (m['payment_method'] as String?) ?? '',
+    deliveryAddress: (m['delivery_address'] as String?) ?? '',
+    placedAt: asDate(m['placed_at']),
+    customerName: m['customer_name'] as String?,
+    customerPhone: m['customer_phone'] as String?,
+    items: ((m['order_items'] as List?) ?? const [])
+        .map((e) => OrderItemModel.fromMap(Map<String, dynamic>.from(e as Map)))
+        .toList(),
+  );
 
   OrderModel copyWith({String? status}) => OrderModel(
-        id: id,
-        reference: reference,
-        status: status ?? this.status,
-        subtotal: subtotal,
-        discount: discount,
-        deliveryFee: deliveryFee,
-        tax: tax,
-        serviceFee: serviceFee,
-        total: total,
-        couponCode: couponCode,
-        paymentMethod: paymentMethod,
-        deliveryAddress: deliveryAddress,
-        placedAt: placedAt,
-        customerName: customerName,
-        customerPhone: customerPhone,
-        items: items,
-      );
+    id: id,
+    reference: reference,
+    status: status ?? this.status,
+    subtotal: subtotal,
+    discount: discount,
+    deliveryFee: deliveryFee,
+    tax: tax,
+    serviceFee: serviceFee,
+    total: total,
+    couponCode: couponCode,
+    paymentMethod: paymentMethod,
+    deliveryAddress: deliveryAddress,
+    placedAt: placedAt,
+    customerName: customerName,
+    customerPhone: customerPhone,
+    items: items,
+  );
 }

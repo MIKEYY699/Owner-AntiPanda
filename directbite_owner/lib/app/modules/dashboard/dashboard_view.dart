@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../controllers/home_controller.dart';
@@ -8,6 +8,7 @@ import '../../controllers/restaurant_controller.dart';
 import '../../core/app_theme.dart';
 import '../../core/helpers.dart';
 import '../../widgets/common_widgets.dart';
+import '../../widgets/notification_bell.dart';
 import '../orders/order_card.dart';
 
 class DashboardView extends StatelessWidget {
@@ -23,6 +24,7 @@ class DashboardView extends StatelessWidget {
       body: RefreshIndicator(
         color: AppColors.primary,
         onRefresh: () async {
+          await rc.loadMine();
           await orders.load(silent: true);
           await menu.load(silent: true);
         },
@@ -36,6 +38,7 @@ class DashboardView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  _PlatformBanner(rc: rc),
                   AppCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -222,6 +225,7 @@ class _Header extends StatelessWidget {
                     ],
                   ),
                 ),
+                const NotificationBell(),
               ],
             ),
             const SizedBox(height: 20),
@@ -274,5 +278,94 @@ class _Header extends StatelessWidget {
         );
       }),
     );
+  }
+}
+/// Shown only when the admin has not approved, or has paused/removed, this restaurant.
+class _PlatformBanner extends StatelessWidget {
+  const _PlatformBanner({required this.rc});
+
+  final RestaurantController rc;
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final restaurant = rc.restaurant.value;
+      if (restaurant == null || restaurant.platformStatus == 'active') {
+        return const SizedBox.shrink();
+      }
+
+      var title = 'Restaurant not live';
+      var message = "Customers can't see your restaurant or order from it right now.";
+      var icon = Icons.info_outline_rounded;
+      var color = AppColors.danger;
+      var soft = AppColors.dangerSoft;
+
+      if (restaurant.platformStatus == 'pending') {
+        title = 'Waiting for approval';
+        message =
+            "DirectBite is reviewing your restaurant. Customers can't see it or order from it yet. This screen updates by itself when it is approved.";
+        icon = Icons.hourglass_top_rounded;
+        color = AppColors.warning;
+        soft = AppColors.warningSoft;
+      } else if (restaurant.platformStatus == 'paused') {
+        title = 'Restaurant paused';
+        message =
+            "DirectBite has paused your restaurant. Customers can't see it or place orders until it is switched back on.";
+      } else if (restaurant.platformStatus == 'cancelled') {
+        title = 'Restaurant removed';
+        message = "DirectBite has removed your restaurant from the app. Customers can't see it.";
+      }
+
+      final reason = restaurant.statusReason?.trim() ?? '';
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: soft,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: color),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: color),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        color: color,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      message,
+                      style: const TextStyle(color: AppColors.text, fontSize: 13),
+                    ),
+                    if (reason.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Note from DirectBite: $reason',
+                        style: const TextStyle(
+                          color: AppColors.text,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
   }
 }

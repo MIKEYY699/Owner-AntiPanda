@@ -6,6 +6,7 @@ import '../data/repositories/menu_repository.dart';
 import '../data/repositories/offer_repository.dart';
 import '../data/repositories/order_repository.dart';
 import '../data/repositories/restaurant_repository.dart';
+import '../widgets/notification_bell.dart';
 
 /// Things that live for the whole time the app is open.
 class InitialBinding extends Bindings {
@@ -21,5 +22,6 @@ class InitialBinding extends Bindings {
       permanent: true,
     );
     Get.put<AuthController>(AuthController(), permanent: true);
+    Get.put<NotificationService>(NotificationService(), permanent: true);
   }
 }

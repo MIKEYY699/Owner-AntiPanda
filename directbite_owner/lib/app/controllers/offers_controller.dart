@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:get/get.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/helpers.dart';
 import '../data/models/offer_models.dart';
@@ -17,12 +20,37 @@ class OffersController extends GetxController {
   final isLoading = true.obs;
   final isSaving = false.obs;
 
+  RealtimeChannel? _channel;
+  Timer? _reloadDebounce;
+
   String get _rid => _restaurant.id ?? '';
 
   @override
   void onReady() {
     super.onReady();
+    _listen();
     load();
+  }
+
+  @override
+  void onClose() {
+    _reloadDebounce?.cancel();
+    final channel = _channel;
+    if (channel != null) _repo.unsubscribe(channel);
+    super.onClose();
+  }
+
+  void _listen() {
+    if (_rid.isEmpty) return;
+    _channel = _repo.subscribe(_rid, onChange: _scheduleReload);
+  }
+
+  void _scheduleReload() {
+    _reloadDebounce?.cancel();
+    _reloadDebounce = Timer(
+      const Duration(milliseconds: 700),
+      () => load(silent: true),
+    );
   }
 
   Future<void> load({bool silent = false}) async {
@@ -63,8 +91,13 @@ class OffersController extends GetxController {
         final couponData = <String, dynamic>{
           'kind': discount.kind,
           'value': discount.value,
-          'max_discount': discount.kind == 'percent' ? discount.maxDiscount : null,
+          'max_discount': discount.kind == 'percent'
+              ? discount.maxDiscount
+              : null,
           'min_spend': discount.minSpend,
+          'expires_at': discount.expiresAt?.toUtc().toIso8601String(),
+          'max_uses': discount.maxUses,
+          'max_uses_per_customer': discount.maxUsesPerCustomer,
           'description': CouponModel.describe(
             kind: discount.kind,
             value: discount.value,
@@ -75,7 +108,11 @@ class OffersController extends GetxController {
         if (oldCode == discount.code) {
           await _repo.updateCoupon(discount.code, couponData);
         } else {
-          await _repo.addCoupon({...couponData, 'code': discount.code, 'restaurant_id': _rid});
+          await _repo.addCoupon({
+            ...couponData,
+            'code': discount.code,
+            'restaurant_id': _rid,
+          });
         }
       }
 
@@ -88,7 +125,11 @@ class OffersController extends GetxController {
         'min_spend': discount?.minSpend,
       };
       if (existing == null) {
-        await _repo.addOffer({...offerData, 'restaurant_id': _rid, 'sort_order': offers.length});
+        await _repo.addOffer({
+          ...offerData,
+          'restaurant_id': _rid,
+          'sort_order': offers.length,
+        });
       } else {
         await _repo.updateOffer(existing.id, offerData);
       }

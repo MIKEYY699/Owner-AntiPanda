@@ -1,9 +1,43 @@
+import 'dart:typed_data';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/menu_models.dart';
 
 class MenuRepository {
   SupabaseClient get _db => Supabase.instance.client;
+
+  RealtimeChannel subscribe(
+    String restaurantId, {
+    required void Function() onChange,
+  }) {
+    final filter = PostgresChangeFilter(
+      type: PostgresChangeFilterType.eq,
+      column: 'restaurant_id',
+      value: restaurantId,
+    );
+    return _db
+        .channel('owner-menu-$restaurantId')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'menu_categories',
+          filter: filter,
+          callback: (payload) => onChange(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'menu_items',
+          filter: filter,
+          callback: (payload) => onChange(),
+        )
+        .subscribe();
+  }
+
+  Future<void> unsubscribe(RealtimeChannel channel) async {
+    await _db.removeChannel(channel);
+  }
 
   Future<List<MenuCategoryModel>> fetchCategories(String restaurantId) async {
     final rows = await _db
@@ -28,7 +62,12 @@ class MenuRepository {
   }
 
   Future<void> updateCategory(String id, Map<String, dynamic> data) async {
-    await _db.from('menu_categories').update(data).eq('id', id).select().single();
+    await _db
+        .from('menu_categories')
+        .update(data)
+        .eq('id', id)
+        .select()
+        .single();
   }
 
   /// Also removes every dish inside the category.
@@ -46,5 +85,19 @@ class MenuRepository {
 
   Future<void> deleteItem(String id) async {
     await _db.from('menu_items').delete().eq('id', id);
+  }
+
+  Future<String> uploadImage(
+    String path,
+    Uint8List bytes,
+    String contentType,
+  ) async {
+    final storage = _db.storage.from('menu-images');
+    await storage.uploadBinary(
+      path,
+      bytes,
+      fileOptions: FileOptions(contentType: contentType),
+    );
+    return storage.getPublicUrl(path);
   }
 }
