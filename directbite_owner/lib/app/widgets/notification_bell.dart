@@ -158,7 +158,6 @@ class _NotificationList extends StatelessWidget {
     } catch (e) {
       showError(e);
     }
-  }
 
   String? _orderId(Map<String, dynamic> notification) {
     final directId = notification['order_id'];
