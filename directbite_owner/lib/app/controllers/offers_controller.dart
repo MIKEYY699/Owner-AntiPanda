@@ -45,6 +45,8 @@ class OffersController extends GetxController {
     _channel = _repo.subscribe(_rid, onChange: _scheduleReload);
   }
 
+  /// Our own changes also come back as live updates. Both use this one timer,
+  /// so a save reloads the deals once; until then the saved row is shown.
   void _scheduleReload() {
     _reloadDebounce?.cancel();
     _reloadDebounce = Timer(
@@ -67,6 +69,16 @@ class OffersController extends GetxController {
     } finally {
       isLoading.value = false;
     }
+  }
+
+  void _showOffer(OfferModel offer) {
+    final i = offers.indexWhere((other) => other.id == offer.id);
+    i == -1 ? offers.add(offer) : offers[i] = offer;
+  }
+
+  void _showCoupon(CouponModel coupon) {
+    final i = coupons.indexWhere((other) => other.code == coupon.code);
+    i == -1 ? coupons.add(coupon) : coupons[i] = coupon;
   }
 
   CouponModel? couponFor(String? code) {
@@ -107,13 +119,15 @@ class OffersController extends GetxController {
           ),
         };
         if (oldCode == discount.code) {
-          await _repo.updateCoupon(discount.code, couponData);
+          _showCoupon(await _repo.updateCoupon(discount.code, couponData));
         } else {
-          await _repo.addCoupon({
-            ...couponData,
-            'code': discount.code,
-            'restaurant_id': _rid,
-          });
+          _showCoupon(
+            await _repo.addCoupon({
+              ...couponData,
+              'code': discount.code,
+              'restaurant_id': _rid,
+            }),
+          );
           addedCode = discount.code;
         }
       }
@@ -127,13 +141,15 @@ class OffersController extends GetxController {
         'min_spend': discount?.minSpend,
       };
       if (existing == null) {
-        await _repo.addOffer({
-          ...offerData,
-          'restaurant_id': _rid,
-          'sort_order': offers.length,
-        });
+        _showOffer(
+          await _repo.addOffer({
+            ...offerData,
+            'restaurant_id': _rid,
+            'sort_order': offers.length,
+          }),
+        );
       } else {
-        await _repo.updateOffer(existing.id, offerData);
+        _showOffer(await _repo.updateOffer(existing.id, offerData));
       }
 
       addedCode = null; // the deal is saved, so its code must stay
@@ -148,13 +164,14 @@ class OffersController extends GetxController {
         }
       }
 
-      await load(silent: true);
+      _scheduleReload();
       return true;
     } catch (e) {
       final unusedCode = addedCode;
       if (unusedCode != null) {
         try {
           await _repo.deleteCoupon(unusedCode);
+          coupons.removeWhere((coupon) => coupon.code == unusedCode);
         } catch (_) {
           // Still offline: the original error below is the useful one.
         }
@@ -169,8 +186,9 @@ class OffersController extends GetxController {
   Future<void> deleteOffer(OfferModel offer) async {
     try {
       await _repo.deleteOffer(offer.id);
+      offers.removeWhere((other) => other.id == offer.id);
+      _scheduleReload();
       if (offer.code != null) await _repo.deleteCoupon(offer.code!);
-      await load(silent: true);
     } catch (e) {
       showError(e);
     }

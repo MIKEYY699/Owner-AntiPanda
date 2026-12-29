@@ -3,11 +3,13 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'app_colors.dart';
 import 'app_theme.dart';
 
 String money(num value) => 'Rs ${NumberFormat('#,##0').format(value)}';
 String timeOf(DateTime d) => DateFormat('h:mm a').format(d.toLocal());
-String dateTimeOf(DateTime d) => DateFormat('d MMM, h:mm a').format(d.toLocal());
+String dateTimeOf(DateTime d) =>
+    DateFormat('d MMM, h:mm a').format(d.toLocal());
 
 /// "11:30 PM" style text (the customer app shows this text as-is).
 String formatTimeOfDay(TimeOfDay t) {
@@ -17,12 +19,23 @@ String formatTimeOfDay(TimeOfDay t) {
   return '$hour:$minute $period';
 }
 
+/// The other way round. Null when [text] is something else.
+TimeOfDay? parseTimeOfDay(String text) {
+  final date = DateFormat('h:mm a').tryParse(text.trim().toUpperCase());
+  return date == null ? null : TimeOfDay.fromDateTime(date);
+}
+
 /// Turns technical errors into short sentences a person can understand.
 String friendlyError(Object e) {
   if (e is AuthException) return e.message;
   if (e is PostgrestException) {
     if (e.code == '42501') return 'You do not have permission to do that.';
-    if (e.code == '23505') return 'That value is already used. Please choose another.';
+    if (e.code == '23505')
+      return 'That value is already used. Please choose another.';
+    if (e.code == 'PGRST204' && e.message.contains("'l")) {
+      return 'The map is not set up in the database yet. '
+          'Run service_area.sql in Supabase first.';
+    }
     return e.message;
   }
   final text = e.toString();
@@ -34,92 +47,103 @@ String friendlyError(Object e) {
   return text.replaceFirst('Exception: ', '');
 }
 
-void showError(Object e) {
-  Get.snackbar(
-    'Something went wrong',
-    friendlyError(e),
-    snackPosition: SnackPosition.BOTTOM,
-    backgroundColor: AppColors.danger,
-    colorText: Colors.white,
-    margin: const EdgeInsets.all(12),
-  );
-}
+String plural(int count, String word, [String? many]) =>
+    '$count ${count == 1 ? word : many ?? '${word}s'}';
 
-void showSuccess(String message) {
-  Get.snackbar(
-    'Done',
-    message,
-    snackPosition: SnackPosition.BOTTOM,
-    backgroundColor: AppColors.success,
-    colorText: Colors.white,
-    margin: const EdgeInsets.all(12),
-    duration: const Duration(seconds: 2),
-  );
-}
+void showError(Object e) =>
+    _show(friendlyError(e), AppColors.destructive, Icons.error_rounded);
 
-Future<void> showSavedDialog({
-  required String title,
-  required String message,
-  String buttonLabel = 'OK',
-}) async {
-  await Get.dialog<void>(
-    Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: const BoxDecoration(
-                color: AppColors.successSoft,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.check_circle_rounded, color: AppColors.success, size: 38),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 8),
-            Text(
+/// [bottom] keeps the message clear of buttons at the bottom of the page.
+void showSuccess(String message, {double bottom = 96}) =>
+    _show(message, AppColors.success, Icons.check_circle_rounded, bottom);
+
+void showInfo(String message) =>
+    _show(message, AppColors.accent, Icons.info_rounded);
+
+/// The same small dark message as in the customer app.
+void _show(String message, Color accent, IconData icon, [double bottom = 96]) {
+  if (Get.isSnackbarOpen) Get.closeCurrentSnackbar();
+  Get.showSnackbar(
+    GetSnackBar(
+      messageText: Row(
+        children: [
+          Icon(icon, size: 19, color: accent),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
               message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.muted, fontSize: 14, height: 1.4),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () => Get.back(),
-                child: Text(buttonLabel),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                height: 1.35,
+                fontWeight: FontWeight.w600,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
+      backgroundColor: AppColors.inverse,
+      margin: EdgeInsets.fromLTRB(16, 0, 16, bottom),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      borderRadius: 16,
+      duration: const Duration(milliseconds: 2800),
+      snackPosition: SnackPosition.BOTTOM,
+      // Swiping it away would need an invisible area around it that also
+      // blocks the tab bar below. It leaves by itself soon enough.
+      isDismissible: false,
     ),
-    barrierDismissible: true,
   );
 }
 
-Future<bool> confirmDialog(String title, String message, {String confirmLabel = 'Delete'}) async {
+Future<bool> confirmDialog(
+  String title,
+  String message, {
+  String confirmLabel = 'Delete',
+  String cancelLabel = 'Cancel',
+}) async {
   final result = await Get.dialog<bool>(
-    AlertDialog(
-      title: Text(title),
-      content: Text(message),
-      actions: [
-        TextButton(onPressed: () => Get.back(result: false), child: const Text('Cancel')),
-        TextButton(
-          onPressed: () => Get.back(result: true),
-          child: Text(confirmLabel, style: const TextStyle(color: AppColors.danger)),
-        ),
-      ],
+    CurrentTheme(
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(cancelLabel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.destructiveFill,
+              foregroundColor: Colors.white,
+              minimumSize: const Size(0, 44),
+            ),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
     ),
   );
   return result ?? false;
+}
+
+void showSheet(Widget sheet) => Get.bottomSheet<void>(
+  CurrentTheme(builder: (_) => sheet),
+  isScrollControlled: true,
+  backgroundColor: Colors.transparent,
+  barrierColor: Colors.black54,
+);
+
+/// Sheets and dialogs keep the theme they were opened with. This gives them
+/// the one in use now, also when it changes while they are open.
+class CurrentTheme extends StatelessWidget {
+  const CurrentTheme({super.key, required this.builder});
+
+  final WidgetBuilder builder;
+
+  @override
+  Widget build(BuildContext context) => Theme(
+    data: AppTheme.current,
+    child: Builder(builder: builder),
+  );
 }

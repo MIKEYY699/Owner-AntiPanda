@@ -2,12 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../controllers/orders_controller.dart';
+import '../core/app_text.dart';
 import '../core/helpers.dart';
 import '../modules/orders/order_details_view.dart';
+import 'app_sheet_scaffold.dart';
+import 'count_badge.dart';
+import 'empty_state.dart';
+import 'icon_action_button.dart';
+import 'icon_tile.dart';
 
 /// Keeps the owner's notifications up to date.
 class NotificationService extends GetxService {
@@ -70,7 +75,7 @@ class NotificationService extends GetxService {
   }
 }
 
-/// Bell button with a red number. Tap it to see the list.
+/// Bell button with the number of new notifications.
 class NotificationBell extends StatelessWidget {
   const NotificationBell({super.key});
 
@@ -79,60 +84,91 @@ class NotificationBell extends StatelessWidget {
     final service = Get.find<NotificationService>();
     return Obx(() {
       final count = service.unread;
-      return IconButton(
-        tooltip: 'Notifications',
-        onPressed: () {
-          service.markAllRead();
-          showModalBottomSheet(
-            context: context,
-            showDragHandle: true,
-            builder: (_) => const _NotificationList(),
-          );
-        },
-        icon: Badge(
-          label: Text('$count'),
-          isLabelVisible: count > 0,
-          child: const Icon(
-            Icons.notifications_none_rounded,
-            color: Colors.white,
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          IconActionButton(
+            icon: Icons.notifications_none_rounded,
+            tooltip: 'Notifications',
+            onTap: () {
+              service.markAllRead();
+              showSheet(const _NotificationsSheet());
+            },
           ),
-        ),
+          if (count > 0)
+            Positioned(top: -2, right: -2, child: CountBadge(count)),
+        ],
       );
     });
   }
 }
 
-class _NotificationList extends StatelessWidget {
-  const _NotificationList();
+class _NotificationsSheet extends StatelessWidget {
+  const _NotificationsSheet();
 
   @override
   Widget build(BuildContext context) {
     final service = Get.find<NotificationService>();
-    return Obx(() {
-      final items = service.items.toList();
-      if (items.isEmpty) {
-        return const SizedBox(
-          height: 160,
-          child: Center(child: Text('You’re all caught up')),
-        );
-      }
-      return ListView.builder(
-        itemCount: items.length,
-        itemBuilder: (_, i) {
-          final n = items[i];
-          final time = DateTime.parse(n['created_at'] as String).toLocal();
-          return ListTile(
-            leading: const Icon(Icons.receipt_long),
-            title: Text(n['title'] as String),
-            subtitle: Text(
-              '${n['message']}\n${DateFormat('d MMM, h:mm a').format(time)}',
+    return AppSheetScaffold(
+      title: 'Notifications',
+      onClose: () => Navigator.of(context).pop(),
+      bodyPadding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
+      maxHeightFactor: 0.72,
+      body: Obx(() {
+        final items = service.items.toList();
+        if (items.isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.fromLTRB(20, 4, 20, 8),
+            child: EmptyState(
+              icon: Icons.notifications_none_rounded,
+              title: 'You’re all caught up',
+              message: 'New orders and news from DirectBite show up here.',
             ),
-            isThreeLine: true,
-            onTap: () => _openOrder(context, n),
           );
-        },
-      );
-    });
+        }
+        return Column(
+          children: [
+            for (final (index, n) in items.indexed) ...[
+              if (index > 0) const Divider(indent: 70, endIndent: 20),
+              InkWell(
+                onTap: () => _openOrder(context, n),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      IconTile(
+                        _orderId(n) == null
+                            ? Icons.campaign_outlined
+                            : Icons.receipt_long_outlined,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(n['title'] as String, style: AppText.name),
+                            Text(n['message'] as String, style: AppText.detail),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        dateTimeOf(DateTime.parse(n['created_at'] as String)),
+                        style: AppText.detail,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        );
+      }),
+    );
   }
 
   Future<void> _openOrder(

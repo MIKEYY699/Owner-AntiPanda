@@ -1,3 +1,5 @@
+import 'package:latlong2/latlong.dart';
+
 import 'model_utils.dart';
 
 class OrderStatus {
@@ -113,6 +115,7 @@ class OrderModel {
     required this.placedAt,
     this.customerName,
     this.customerPhone,
+    this.place,
     required this.items,
   });
 
@@ -131,6 +134,9 @@ class OrderModel {
   final DateTime placedAt;
   final String? customerName;
   final String? customerPhone;
+
+  /// Where to deliver, on the map.
+  final LatLng? place;
   final List<OrderItemModel> items;
 
   int get itemCount => items.fold(0, (sum, i) => sum + i.quantity);
@@ -151,10 +157,18 @@ class OrderModel {
     placedAt: asDate(m['placed_at']),
     customerName: m['customer_name'] as String?,
     customerPhone: m['customer_phone'] as String?,
+    place: asPlace(m['delivery_lat'], m['delivery_lng']),
     items: ((m['order_items'] as List?) ?? const [])
         .map((e) => OrderItemModel.fromMap(Map<String, dynamic>.from(e as Map)))
         .toList(),
   );
+
+  /// Whether [row] says the same about everything that can change later on.
+  bool matches(Map<String, dynamic> row) =>
+      row['status'] == status &&
+      ((row['delivery_address'] as String?) ?? '') == deliveryAddress &&
+      row['customer_name'] == customerName &&
+      row['customer_phone'] == customerPhone;
 
   OrderModel copyWith({String? status}) => OrderModel(
     id: id,
@@ -172,6 +186,7 @@ class OrderModel {
     placedAt: placedAt,
     customerName: customerName,
     customerPhone: customerPhone,
+    place: place,
     items: items,
   );
 }

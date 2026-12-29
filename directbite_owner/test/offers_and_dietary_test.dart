@@ -14,17 +14,19 @@ class _FakeOffers extends OfferRepository {
   int saved = 0;
 
   @override
-  Future<void> addCoupon(Map<String, dynamic> data) async {
+  Future<CouponModel> addCoupon(Map<String, dynamic> data) async {
     if (!codes.add(data['code'] as String)) throw Exception('already used');
+    return CouponModel.fromMap(data);
   }
 
   @override
   Future<void> deleteCoupon(String code) async => codes.remove(code);
 
   @override
-  Future<void> addOffer(Map<String, dynamic> data) async {
+  Future<OfferModel> addOffer(Map<String, dynamic> data) async {
     if (failOffer) throw Exception('connection lost');
     saved++;
+    return OfferModel.fromMap({...data, 'id': 'o$saved'});
   }
 }
 
@@ -78,6 +80,9 @@ void main() {
     expect(await save(), isTrue);
     expect(repo.codes, {'SAVE20'});
     expect(repo.saved, 1);
+    // The new deal and its code show at once.
+    expect(offers.offers.single.title, 'Deal');
+    expect(offers.couponFor('SAVE20')?.value, 20);
 
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();

@@ -5,12 +5,27 @@ import '../../controllers/home_controller.dart';
 import '../../controllers/menu_manager_controller.dart';
 import '../../controllers/orders_controller.dart';
 import '../../controllers/restaurant_controller.dart';
-import '../../core/app_theme.dart';
-import '../../core/helpers.dart';
-import '../../widgets/common_widgets.dart';
+import '../../core/app_colors.dart';
+import '../../core/app_text.dart';
+import '../../data/models/order_models.dart';
+import '../../data/models/restaurant_model.dart';
+import '../../widgets/app_card.dart';
+import '../../widgets/appearance_controls.dart';
+import '../../widgets/empty_state.dart';
+import '../../widgets/icon_tile.dart';
+import '../../widgets/net_image.dart';
 import '../../widgets/notification_bell.dart';
+import '../../widgets/segment_tabs.dart';
+import '../../widgets/tab_page.dart';
 import '../orders/order_card.dart';
+import '../restaurant/restaurant_form_view.dart';
+import 'getting_ready.dart';
+import 'order_counts.dart';
+import 'quick_actions.dart';
+import 'sales_card.dart';
+import '../../widgets/motion.dart';
 
+/// What needs the owner now, then how today is going.
 class DashboardView extends StatelessWidget {
   const DashboardView({super.key});
 
@@ -19,353 +34,302 @@ class DashboardView extends StatelessWidget {
     final rc = Get.find<RestaurantController>();
     final orders = Get.find<OrdersController>();
     final menu = Get.find<MenuManagerController>();
+    final home = Get.find<HomeController>();
 
-    return Scaffold(
-      body: RefreshIndicator(
-        color: AppColors.primary,
-        onRefresh: () async {
-          await rc.loadMine();
-          await orders.load(silent: true);
-          await menu.load(silent: true);
-        },
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          children: [
-            _Header(rc: rc),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _PlatformBanner(rc: rc),
-                  AppCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.storefront_rounded, color: AppColors.primary),
-                            SizedBox(width: 8),
-                            Text('Restaurant status',
-                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        const Text('Customers see this on your restaurant card.',
-                            style: TextStyle(color: AppColors.muted, fontSize: 13)),
-                        const SizedBox(height: 12),
-                        Obx(() => SizedBox(
-                              width: double.infinity,
-                              child: SegmentedButton<String>(
-                                segments: const [
-                                  ButtonSegment(value: 'open', label: Text('Open')),
-                                  ButtonSegment(value: 'busy', label: Text('Busy')),
-                                  ButtonSegment(value: 'closed', label: Text('Closed')),
-                                ],
-                                selected: {rc.restaurant.value?.status ?? 'open'},
-                                showSelectedIcon: false,
-                                onSelectionChanged: (s) => rc.setStatus(s.first),
-                              ),
-                            )),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Obx(() => Row(
-                        children: [
-                          Expanded(
-                            child: StatCard(
-                              icon: Icons.receipt_long,
-                              label: "Today's orders",
-                              value: '${orders.todayOrders.length}',
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: StatCard(
-                              icon: Icons.payments,
-                              label: "Today's sales",
-                              value: money(orders.todayRevenue),
-                              color: AppColors.success,
-                            ),
-                          ),
-                        ],
-                      )),
-                  const SizedBox(height: 12),
-                  Obx(() => Row(
-                        children: [
-                          Expanded(
-                            child: StatCard(
-                              icon: Icons.notifications_active,
-                              label: 'Waiting for you',
-                              value: '${orders.newCount}',
-                              color: AppColors.warning,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: StatCard(
-                              icon: Icons.restaurant_menu,
-                              label: 'Dishes on menu',
-                              value: '${menu.items.length}',
-                              color: AppColors.muted,
-                            ),
-                          ),
-                        ],
-                      )),
-                  SectionTitle(
-                    'Recent orders',
-                    trailing: TextButton(
-                      onPressed: () => Get.find<HomeController>().changeTab(1),
-                      child: const Text('See all'),
-                    ),
-                  ),
-                  Obx(() {
-                    final recent = orders.orders.take(4).toList();
-                    if (orders.isLoading.value && recent.isEmpty) {
-                      return const Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
-                      );
-                    }
-                    if (recent.isEmpty) {
-                      return const AppCard(
-                        child: Text('No orders yet. They will appear here as soon as customers order.',
-                            style: TextStyle(color: AppColors.muted)),
-                      );
-                    }
-                    return Column(children: [for (final o in recent) OrderSummaryTile(order: o)]);
-                  }),
-                ],
+    return Obx(() {
+      final restaurant = rc.restaurant.value;
+      final waiting = orders.withStatus([OrderStatus.placed]);
+      final recent = orders.orders
+          .where((order) => order.status != OrderStatus.placed)
+          .take(4)
+          .toList();
+      final loading = orders.isLoading.value && orders.orders.isEmpty;
+      final hasDishes = menu.isLoading.value || menu.items.isNotEmpty;
+      final status = restaurant?.platformStatus;
+
+      final needsSteps =
+          restaurant != null &&
+          GettingReady.isNeeded(restaurant, hasDishes: hasDishes);
+
+      final children = <Widget>[
+        if (restaurant != null) ...[
+          if (status != 'active' && status != 'pending')
+            _part('not-live', _NotLive(restaurant: restaurant)),
+          // Before approval nobody can order, so there is nothing to open.
+          if (status != 'pending')
+            _part(
+              'open',
+              _OpenOrClosed(restaurant: restaurant, onChanged: rc.setStatus),
+            ),
+          if (needsSteps)
+            _part(
+              'steps',
+              GettingReady(
+                restaurant: restaurant,
+                hasDishes: hasDishes,
+                onPlace: () => Get.to<void>(
+                  () =>
+                      const RestaurantFormView.edit(RestaurantSection.location),
+                ),
+                onPhoto: () => Get.to<void>(
+                  () => const RestaurantFormView.edit(RestaurantSection.photo),
+                ),
+                onMenu: () => home.changeTab(2),
               ),
             ),
-          ],
+        ],
+        if (orders.orders.isNotEmpty)
+          _part(
+            'counts',
+            OrderCounts(
+              waiting: waiting.length,
+              active: orders.withStatus(OrderStatus.active).length,
+              delivered: orders
+                  .withStatus([OrderStatus.delivered])
+                  .where(
+                    (order) => DateUtils.isSameDay(
+                      order.placedAt.toLocal(),
+                      DateTime.now(),
+                    ),
+                  )
+                  .length,
+              onTap: () => home.changeTab(1),
+            ),
+          ),
+        if (waiting.isNotEmpty)
+          _part('waiting', const _Title('Waiting for you'), gap: 0),
+        for (final order in waiting)
+          _part('waiting ${order.id}', OrderCard(order: order), gap: 0),
+        if (loading)
+          _part('loading', const PulseBox(height: 200, radius: 16))
+        else if (orders.orders.isNotEmpty)
+          _part('sales', SalesCard(days: orders.weekSales))
+        else if (status == 'active' && !needsSteps)
+          _part(
+            'ready',
+            const EmptyState(
+              icon: Icons.notifications_active_outlined,
+              title: 'You are ready for orders',
+              message: 'Your first order shows up here, and your phone rings.',
+            ),
+          ),
+        if (restaurant != null)
+          _part(
+            'shortcuts',
+            const Column(children: [_Title('Shortcuts'), QuickActions()]),
+          ),
+        if (recent.isNotEmpty)
+          _part(
+            'recent',
+            _Title(
+              'Recent orders',
+              action: TextButton(
+                onPressed: () => home.changeTab(1),
+                child: const Text('See all'),
+              ),
+            ),
+            gap: 0,
+          ),
+        for (final (index, order) in recent.indexed)
+          OrderRow(
+            key: ValueKey('recent ${order.id}'),
+            order: order,
+            divider: index > 0,
+          ),
+      ];
+
+      return TabPage(
+        title: restaurant?.name ?? 'Your restaurant',
+        // With large text, the name needs the room.
+        leading: MediaQuery.textScalerOf(context).scale(10) > 13
+            ? null
+            : NetImage(
+                url: restaurant?.image ?? '',
+                width: 44,
+                height: 44,
+                icon: Icons.storefront_rounded,
+              ),
+        actions: const [AppearanceButton(), NotificationBell()],
+        child: RefreshList(
+          onRefresh: () async {
+            await rc.loadMine();
+            await orders.load(silent: true);
+            await menu.load(silent: true);
+          },
+          itemCount: 1,
+          itemBuilder: (_, _) => LiveColumn(children: children),
         ),
+      );
+    });
+  }
+}
+
+/// One block of the page. The key lets it open and close by itself.
+Widget _part(String key, Widget child, {double gap = 12}) => Padding(
+  key: ValueKey(key),
+  padding: EdgeInsets.fromLTRB(16, 0, 16, gap),
+  child: child,
+);
+
+class _Title extends StatelessWidget {
+  const _Title(this.text, {this.action});
+
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(top: action == null ? 16 : 8, bottom: 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(text, style: Theme.of(context).textTheme.titleLarge),
+          ),
+          ?action,
+        ],
       ),
     );
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header({required this.rc});
-  final RestaurantController rc;
+class _OpenOrClosed extends StatelessWidget {
+  const _OpenOrClosed({required this.restaurant, required this.onChanged});
+
+  final RestaurantModel restaurant;
+  final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    final top = MediaQuery.of(context).padding.top;
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.fromLTRB(20, top + 18, 20, 22),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Color(0xFFC8421B), Color(0xFFE0623A)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+    final (title, detail, icon, color, soft) = switch (restaurant.status) {
+      'busy' => (
+        'You are busy',
+        'Customers can order, and see that you are busy.',
+        Icons.local_fire_department_rounded,
+        AppColors.warning,
+        AppColors.warningSoft,
       ),
-      child: Obx(() {
-        final name = rc.restaurant.value?.name ?? 'Your restaurant';
-        final status = rc.restaurant.value?.status ?? 'open';
-        final statusLabel = status == 'open'
-            ? 'Open'
-            : status == 'busy'
-                ? 'Busy'
-                : 'Closed';
-        final statusColor = status == 'open'
-            ? const Color(0xFFB9F6CA)
-            : status == 'busy'
-                ? const Color(0xFFFFE0A3)
-                : const Color(0xFFFFCDD2);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      'closed' => (
+        'You are closed',
+        'Customers cannot order.',
+        Icons.nightlight_round,
+        AppColors.destructive,
+        AppColors.destructiveSoft,
+      ),
+      _ => (
+        'You are open',
+        restaurant.closesAt.isEmpty
+            ? 'Customers can order.'
+            : 'Customers can order. You close at ${restaurant.closesAt}.',
+        Icons.storefront_rounded,
+        AppColors.success,
+        AppColors.successSoft,
+      ),
+    };
+    return TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: soft),
+      duration: Motion.of(context),
+      builder: (_, shade, child) =>
+          AppCard(radius: 20, showBorder: false, color: shade, child: child!),
+      child: Column(
+        children: [
+          FadeSwap(
+            child: Row(
+              key: ValueKey(title),
               children: [
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.12),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  padding: const EdgeInsets.all(6),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.asset('assets/logo.png', fit: BoxFit.cover),
-                  ),
+                IconTile(
+                  icon,
+                  size: 48,
+                  color: color,
+                  background: AppColors.card,
                 ),
-                const SizedBox(width: 14),
-                const Expanded(
+                const SizedBox(width: 12),
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'DirectBite Owner',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.2,
+                        title,
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                      Text(
+                        detail,
+                        style: AppText.detail.copyWith(
+                          color: AppColors.foreground,
                         ),
                       ),
-                      SizedBox(height: 2),
-                      Text(
-                        'Manage your restaurant in one place',
-                        style: TextStyle(color: Color(0xFFFBE9E4), fontSize: 12.5),
-                      ),
-                    ],
-                  ),
-                ),
-                const NotificationBell(),
-              ],
-            ),
-            const SizedBox(height: 20),
-            const Text(
-              'Welcome back,',
-              style: TextStyle(color: Color(0xFFF6D9D1), fontSize: 13, fontWeight: FontWeight.w500),
-            ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        statusLabel,
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12),
-                      ),
                     ],
                   ),
                 ),
               ],
             ),
-          ],
-        );
-      }),
+          ),
+          const SizedBox(height: 14),
+          SegmentTabs<String>(
+            options: const {'open': 'Open', 'busy': 'Busy', 'closed': 'Closed'},
+            selected: restaurant.status,
+            onChanged: onChanged,
+          ),
+        ],
+      ),
     );
   }
 }
-/// Shown only when the admin has not approved, or has paused/removed, this restaurant.
-class _PlatformBanner extends StatelessWidget {
-  const _PlatformBanner({required this.rc});
 
-  final RestaurantController rc;
+/// Only while DirectBite has stopped this restaurant.
+class _NotLive extends StatelessWidget {
+  const _NotLive({required this.restaurant});
+
+  final RestaurantModel restaurant;
 
   @override
   Widget build(BuildContext context) {
-    return Obx(() {
-      final restaurant = rc.restaurant.value;
-      if (restaurant == null || restaurant.platformStatus == 'active') {
-        return const SizedBox.shrink();
-      }
-
-      var title = 'Restaurant not live';
-      var message = "Customers can't see your restaurant or order from it right now.";
-      var icon = Icons.info_outline_rounded;
-      var color = AppColors.danger;
-      var soft = AppColors.dangerSoft;
-
-      if (restaurant.platformStatus == 'pending') {
-        title = 'Waiting for approval';
-        message =
-            "DirectBite is reviewing your restaurant. Customers can't see it or order from it yet. This screen updates by itself when it is approved.";
-        icon = Icons.hourglass_top_rounded;
-        color = AppColors.warning;
-        soft = AppColors.warningSoft;
-      } else if (restaurant.platformStatus == 'paused') {
-        title = 'Restaurant paused';
-        message =
-            "DirectBite has paused your restaurant. Customers can't see it or place orders until it is switched back on.";
-      } else if (restaurant.platformStatus == 'cancelled') {
-        title = 'Restaurant removed';
-        message = "DirectBite has removed your restaurant from the app. Customers can't see it.";
-      }
-
-      final reason = restaurant.statusReason?.trim() ?? '';
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: soft,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: color),
+    final (title, message) = switch (restaurant.platformStatus) {
+      'paused' => (
+        'Restaurant paused',
+        'DirectBite has paused your restaurant. Customers cannot see it or '
+            'order until it is switched back on.',
+      ),
+      'cancelled' => (
+        'Restaurant removed',
+        'DirectBite has removed your restaurant from the app.',
+      ),
+      _ => (
+        'Restaurant not live',
+        'Customers cannot see your restaurant or order right now.',
+      ),
+    };
+    final color = AppColors.destructive;
+    final reason = restaurant.statusReason?.trim() ?? '';
+    final body = AppText.detail.copyWith(color: AppColors.foreground);
+    return AppCard(
+      radius: 16,
+      showBorder: false,
+      color: AppColors.destructiveSoft,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline_rounded, size: 21, color: color),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: AppText.name.copyWith(color: color)),
+                const SizedBox(height: 2),
+                Text(message, style: body),
+                if (reason.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Note from DirectBite: $reason',
+                    style: body.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ],
+            ),
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, color: color),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        color: color,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      message,
-                      style: const TextStyle(color: AppColors.text, fontSize: 13),
-                    ),
-                    if (reason.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        'Note from DirectBite: $reason',
-                        style: const TextStyle(
-                          color: AppColors.text,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    });
+        ],
+      ),
+    );
   }
 }

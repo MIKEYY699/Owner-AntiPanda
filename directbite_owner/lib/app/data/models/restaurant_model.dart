@@ -1,3 +1,5 @@
+import 'package:latlong2/latlong.dart';
+
 import 'model_utils.dart';
 
 class RestaurantModel {
@@ -24,6 +26,7 @@ class RestaurantModel {
     this.opensAt,
     this.platformStatus = 'active',
     this.statusReason,
+    this.place,
   });
 
   final String id;
@@ -46,31 +49,36 @@ class RestaurantModel {
   final List<String> zones;
   final String closesAt;
   final String? opensAt;
-  final String platformStatus; // pending | active | paused | cancelled (set by the admin)
+  final String
+  platformStatus; // pending | active | paused | cancelled (set by the admin)
   final String? statusReason;
 
+  /// Where it is on the map. Older restaurants may have none.
+  final LatLng? place;
+
   factory RestaurantModel.fromMap(Map<String, dynamic> m) => RestaurantModel(
-        id: m['id'] as String,
-        ownerId: m['owner_id'] as String?,
-        name: m['name'] as String,
-        slug: m['slug'] as String,
-        cuisines: asStringList(m['cuisines']),
-        rating: asDouble(m['rating']),
-        reviewCount: asInt(m['review_count']),
-        etaMin: asInt(m['eta_min']),
-        etaMax: asInt(m['eta_max']),
-        deliveryFee: asInt(m['delivery_fee']),
-        minOrder: asInt(m['min_order']),
-        status: (m['status'] as String?) ?? 'open',
-        verified: (m['verified'] as bool?) ?? false,
-        image: (m['image'] as String?) ?? '',
-        alt: (m['alt'] as String?) ?? '',
-        offer: m['offer'] as String?,
-        priceTier: asInt(m['price_tier'], 2),
-        zones: asStringList(m['zones']),
-        closesAt: (m['closes_at'] as String?) ?? '',
-        opensAt: m['opens_at'] as String?,
-        platformStatus: (m['platform_status'] as String?) ?? 'active',
-        statusReason: m['status_reason'] as String?,
-      );
+    id: m['id'] as String,
+    ownerId: m['owner_id'] as String?,
+    name: m['name'] as String,
+    slug: m['slug'] as String,
+    cuisines: asStringList(m['cuisines']),
+    rating: asDouble(m['rating']),
+    reviewCount: asInt(m['review_count']),
+    etaMin: asInt(m['eta_min']),
+    etaMax: asInt(m['eta_max']),
+    deliveryFee: asInt(m['delivery_fee']),
+    minOrder: asInt(m['min_order']),
+    status: (m['status'] as String?) ?? 'open',
+    verified: (m['verified'] as bool?) ?? false,
+    image: (m['image'] as String?) ?? '',
+    alt: (m['alt'] as String?) ?? '',
+    offer: m['offer'] as String?,
+    priceTier: asInt(m['price_tier'], 2),
+    zones: asStringList(m['zones']),
+    closesAt: (m['closes_at'] as String?) ?? '',
+    opensAt: m['opens_at'] as String?,
+    platformStatus: (m['platform_status'] as String?) ?? 'active',
+    statusReason: m['status_reason'] as String?,
+    place: asPlace(m['lat'], m['lng']),
+  );
 }

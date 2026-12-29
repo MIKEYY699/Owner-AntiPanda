@@ -1,3 +1,5 @@
+import 'package:latlong2/latlong.dart';
+
 List<String> asStringList(dynamic v) =>
     v == null ? <String>[] : (v as List).map((e) => e.toString()).toList();
 
@@ -13,5 +15,10 @@ double asDouble(dynamic v, [double fallback = 0]) {
   return double.tryParse(v.toString()) ?? fallback;
 }
 
-DateTime asDate(dynamic v) =>
-    v == null ? DateTime.now() : (DateTime.tryParse(v.toString()) ?? DateTime.now());
+DateTime asDate(dynamic v) => v == null
+    ? DateTime.now()
+    : (DateTime.tryParse(v.toString()) ?? DateTime.now());
+
+/// A place on the map, or null when either half is missing.
+LatLng? asPlace(Object? lat, Object? lng) =>
+    lat is num && lng is num ? LatLng(lat.toDouble(), lng.toDouble()) : null;

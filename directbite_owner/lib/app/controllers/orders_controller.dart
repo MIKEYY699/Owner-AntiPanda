@@ -11,6 +11,8 @@ import '../data/models/order_models.dart';
 import '../data/repositories/order_repository.dart';
 import 'restaurant_controller.dart';
 
+typedef DaySales = ({DateTime day, int sales, int orders});
+
 class OrdersController extends GetxController {
   static const _orderAlertChannel = MethodChannel(
     'com.example.directbite_owner/order_alert',
@@ -26,6 +28,7 @@ class OrdersController extends GetxController {
 
   RealtimeChannel? _channel;
   Timer? _debounce;
+  final Set<String> _changed = {};
   AppLifecycleListener? _lifecycle;
   Timer? _iosRingtoneRepeat;
   bool _isRinging = false;
@@ -79,18 +82,40 @@ class OrdersController extends GetxController {
     if (_rid.isEmpty) return;
     _channel = _repo.subscribe(
       _rid,
-      onNewOrder: () => Get.snackbar('New order', 'A new order just came in.'),
-      onChange: _scheduleReload,
+      onNewOrder: () => showInfo('A new order just came in.'),
+      onChange: _onOrderChange,
     );
   }
 
-  // Wait a moment so the order and its dishes are both saved before we reload.
-  void _scheduleReload() {
+  void _onOrderChange(String? orderId, [Map<String, dynamic>? updated]) {
+    if (orderId == null) return;
+    if (updated != null) {
+      final i = orders.indexWhere((order) => order.id == orderId);
+      // Usually this phone's own change coming back.
+      if (i != -1 && orders[i].matches(updated)) return;
+    }
+    _changed.add(orderId);
+    // Wait a moment so the order and its dishes are both saved.
     _debounce?.cancel();
-    _debounce = Timer(
-      const Duration(milliseconds: 700),
-      () => load(silent: true),
-    );
+    _debounce = Timer(const Duration(milliseconds: 700), _loadChanged);
+  }
+
+  Future<void> _loadChanged() async {
+    final ids = {..._changed};
+    _changed.clear();
+    if (_rid.isEmpty || ids.isEmpty) return;
+    try {
+      final fresh = await _repo.fetchByIds(_rid, ids);
+      final freshIds = fresh.map((order) => order.id).toSet();
+      final all = [
+        ...orders.where((order) => !freshIds.contains(order.id)),
+        ...fresh,
+      ]..sort((a, b) => b.placedAt.compareTo(a.placedAt));
+      orders.assignAll(all.take(OrderRepository.fetchLimit));
+      await _syncOrderRingtone();
+    } catch (_) {
+      await load(silent: true); // also shows the problem
+    }
   }
 
   List<OrderModel> withStatus(List<String> statuses) =>
@@ -99,17 +124,35 @@ class OrdersController extends GetxController {
   int get newCount =>
       orders.where((o) => o.status == OrderStatus.placed).length;
 
-  List<OrderModel> get todayOrders {
+  /// The last seven days, today last. Cancelled orders do not count.
+  ///
+  /// Only the latest [OrderRepository.fetchLimit] orders are on the phone, so
+  /// days that may be missing some are left out instead of shown too low.
+  List<DaySales> get weekSales {
     final now = DateTime.now();
-    return orders.where((o) {
-      final d = o.placedAt.toLocal();
-      return d.year == now.year && d.month == now.month && d.day == now.day;
-    }).toList();
+    final oldest = orders.length < OrderRepository.fetchLimit || orders.isEmpty
+        ? null
+        : orders.last.placedAt.toLocal();
+    final days = <DaySales>[];
+    for (var back = 6; back >= 0; back--) {
+      final day = DateTime(now.year, now.month, now.day - back);
+      if (back > 0 && oldest != null && oldest.isAfter(day)) continue;
+      var sales = 0, count = 0;
+      for (final order in orders) {
+        final placed = order.placedAt.toLocal();
+        if (order.status == OrderStatus.cancelled ||
+            placed.year != day.year ||
+            placed.month != day.month ||
+            placed.day != day.day) {
+          continue;
+        }
+        sales += order.total;
+        count++;
+      }
+      days.add((day: day, sales: sales, orders: count));
+    }
+    return days;
   }
-
-  int get todayRevenue => todayOrders
-      .where((o) => o.status != OrderStatus.cancelled)
-      .fold(0, (sum, o) => sum + o.total);
 
   Future<void> changeStatus(OrderModel order, String status) async {
     try {

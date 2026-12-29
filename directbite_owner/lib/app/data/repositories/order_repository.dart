@@ -3,6 +3,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/order_models.dart';
 
 class OrderRepository {
+  static const fetchLimit = 100;
+
   SupabaseClient get _db => Supabase.instance.client;
 
   /// Latest 100 orders of this restaurant, each with its dishes.
@@ -12,7 +14,20 @@ class OrderRepository {
         .select('*, order_items(*)')
         .eq('restaurant_id', restaurantId)
         .order('placed_at', ascending: false)
-        .limit(100);
+        .limit(fetchLimit);
+    return rows.map((r) => OrderModel.fromMap(r)).toList();
+  }
+
+  /// Only the orders in [ids], each with its dishes.
+  Future<List<OrderModel>> fetchByIds(
+    String restaurantId,
+    Iterable<String> ids,
+  ) async {
+    final rows = await _db
+        .from('orders')
+        .select('*, order_items(*)')
+        .eq('restaurant_id', restaurantId)
+        .inFilter('id', ids.toList());
     return rows.map((r) => OrderModel.fromMap(r)).toList();
   }
 
@@ -47,11 +62,13 @@ class OrderRepository {
   }
 
   /// Live updates: calls [onChange] whenever an order or its dishes change,
-  /// and [onNewOrder] when a brand-new order arrives.
+  /// and [onNewOrder] when a brand-new order arrives. [onChange] also gets the
+  /// new row when an existing order was updated.
   RealtimeChannel subscribe(
     String restaurantId, {
     required void Function() onNewOrder,
-    required void Function() onChange,
+    required void Function(String? orderId, [Map<String, dynamic>? updated])
+    onChange,
   }) {
     final filter = PostgresChangeFilter(
       type: PostgresChangeFilterType.eq,
@@ -67,7 +84,7 @@ class OrderRepository {
           filter: filter,
           callback: (payload) {
             onNewOrder();
-            onChange();
+            onChange(payload.newRecord['id'] as String?);
           },
         )
         .onPostgresChanges(
@@ -75,13 +92,15 @@ class OrderRepository {
           schema: 'public',
           table: 'orders',
           filter: filter,
-          callback: (payload) => onChange(),
+          callback: (payload) =>
+              onChange(payload.newRecord['id'] as String?, payload.newRecord),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.insert,
           schema: 'public',
           table: 'order_items',
-          callback: (payload) => onChange(),
+          callback: (payload) =>
+              onChange(payload.newRecord['order_id'] as String?),
         )
         .subscribe();
   }

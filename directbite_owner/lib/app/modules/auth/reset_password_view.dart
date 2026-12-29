@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../controllers/auth_controller.dart';
-import '../../widgets/common_widgets.dart';
+import '../../core/app_colors.dart';
+import '../../widgets/form_page.dart';
+import 'auth_frame.dart';
+import 'password_field.dart';
 
 class ResetPasswordView extends StatefulWidget {
   const ResetPasswordView({super.key});
@@ -25,7 +28,7 @@ class _ResetPasswordViewState extends State<ResetPasswordView> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_auth.isLoading.value || !validateForm(_formKey)) return;
     FocusScope.of(context).unfocus();
     await _auth.updatePassword(_password.text);
   }
@@ -33,47 +36,46 @@ class _ResetPasswordViewState extends State<ResetPasswordView> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Reset password')),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
+      backgroundColor: AppColors.background,
+      body: SingleChildScrollView(
+        child: Column(
+          children: [
+            const AuthHeader(
+              title: 'New password',
+              detail: 'Choose one you do not use anywhere else.',
+            ),
+            AuthCard(
               child: Form(
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
-                      'Choose a new password for your account.',
-                      style: TextStyle(fontSize: 16),
+                    Labeled(
+                      'New password',
+                      child: PasswordField(
+                        controller: _password,
+                        isNew: true,
+                        hint: 'At least 8 characters',
+                        validator: (value) => (value ?? '').length < 8
+                            ? 'Use at least 8 characters'
+                            : null,
+                      ),
                     ),
-                    const SizedBox(height: 20),
-                    TextFormField(
-                      controller: _password,
-                      obscureText: true,
-                      autofillHints: const [AutofillHints.newPassword],
-                      decoration: inputDeco('New password'),
-                      validator: (value) => (value ?? '').length < 8
-                          ? 'Use at least 8 characters'
-                          : null,
+                    Labeled(
+                      'Repeat the password',
+                      child: PasswordField(
+                        controller: _confirmPassword,
+                        isNew: true,
+                        onSubmitted: _submit,
+                        validator: (value) => value != _password.text
+                            ? 'Passwords do not match'
+                            : null,
+                      ),
                     ),
-                    const SizedBox(height: 14),
-                    TextFormField(
-                      controller: _confirmPassword,
-                      obscureText: true,
-                      autofillHints: const [AutofillHints.newPassword],
-                      decoration: inputDeco('Confirm new password'),
-                      validator: (value) => value != _password.text
-                          ? 'Passwords do not match'
-                          : null,
-                      onFieldSubmitted: (_) => _submit(),
-                    ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 4),
                     Obx(
                       () => PrimaryButton(
-                        label: 'Update password',
+                        label: 'Save password',
                         loading: _auth.isLoading.value,
                         onPressed: _submit,
                       ),
@@ -82,7 +84,7 @@ class _ResetPasswordViewState extends State<ResetPasswordView> {
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );

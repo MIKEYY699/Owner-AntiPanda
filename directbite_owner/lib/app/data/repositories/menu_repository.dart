@@ -44,7 +44,7 @@ class MenuRepository {
         .from('menu_categories')
         .select()
         .eq('restaurant_id', restaurantId)
-        .order('sort_order');
+        .order('sort_order', ascending: true);
     return rows.map((r) => MenuCategoryModel.fromMap(r)).toList();
   }
 
@@ -53,21 +53,30 @@ class MenuRepository {
         .from('menu_items')
         .select()
         .eq('restaurant_id', restaurantId)
-        .order('sort_order');
+        .order('sort_order', ascending: true);
     return rows.map((r) => MenuItemModel.fromMap(r)).toList();
   }
 
-  Future<void> addCategory(Map<String, dynamic> data) async {
-    await _db.from('menu_categories').insert(data);
+  Future<MenuCategoryModel> addCategory(Map<String, dynamic> data) async {
+    final row = await _db
+        .from('menu_categories')
+        .insert(data)
+        .select()
+        .single();
+    return MenuCategoryModel.fromMap(row);
   }
 
-  Future<void> updateCategory(String id, Map<String, dynamic> data) async {
-    await _db
+  Future<MenuCategoryModel> updateCategory(
+    String id,
+    Map<String, dynamic> data,
+  ) async {
+    final row = await _db
         .from('menu_categories')
         .update(data)
         .eq('id', id)
         .select()
         .single();
+    return MenuCategoryModel.fromMap(row);
   }
 
   /// Also removes every dish inside the category.
@@ -75,12 +84,19 @@ class MenuRepository {
     await _db.from('menu_categories').delete().eq('id', id);
   }
 
-  Future<void> addItem(Map<String, dynamic> data) async {
-    await _db.from('menu_items').insert(data);
+  Future<MenuItemModel> addItem(Map<String, dynamic> data) async {
+    final row = await _db.from('menu_items').insert(data).select().single();
+    return MenuItemModel.fromMap(row);
   }
 
-  Future<void> updateItem(String id, Map<String, dynamic> data) async {
-    await _db.from('menu_items').update(data).eq('id', id).select().single();
+  Future<MenuItemModel> updateItem(String id, Map<String, dynamic> data) async {
+    final row = await _db
+        .from('menu_items')
+        .update(data)
+        .eq('id', id)
+        .select()
+        .single();
+    return MenuItemModel.fromMap(row);
   }
 
   Future<void> deleteItem(String id) async {

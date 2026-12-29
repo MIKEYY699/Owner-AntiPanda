@@ -23,7 +23,7 @@ class AppPages {
     GetPage(name: Routes.resetPassword, page: () => const ResetPasswordView()),
     GetPage(
       name: Routes.onboarding,
-      page: () => const RestaurantFormView(isNew: true),
+      page: () => const RestaurantFormView.setup(),
     ),
     GetPage(
       name: Routes.home,

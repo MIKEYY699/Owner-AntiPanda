@@ -47,12 +47,26 @@ class MenuManagerController extends GetxController {
     _channel = _repo.subscribe(_rid, onChange: _scheduleReload);
   }
 
+  /// Our own changes also come back as live updates. Both use this one timer,
+  /// so a save reloads the menu once; until then the saved row is shown.
   void _scheduleReload() {
     _reloadDebounce?.cancel();
     _reloadDebounce = Timer(
       const Duration(milliseconds: 700),
       () => load(silent: true),
     );
+  }
+
+  void _showItem(MenuItemModel item) {
+    final i = items.indexWhere((other) => other.id == item.id);
+    i == -1 ? items.add(item) : items[i] = item;
+    _scheduleReload();
+  }
+
+  void _showCategory(MenuCategoryModel category) {
+    final i = categories.indexWhere((other) => other.id == category.id);
+    i == -1 ? categories.add(category) : categories[i] = category;
+    _scheduleReload();
   }
 
   Future<void> load({bool silent = false}) async {
@@ -90,12 +104,13 @@ class MenuManagerController extends GetxController {
   Future<bool> addCategory(String label) async {
     isSaving.value = true;
     try {
-      await _repo.addCategory({
-        'restaurant_id': _rid,
-        'label': label.trim(),
-        'sort_order': categories.length,
-      });
-      await load(silent: true);
+      _showCategory(
+        await _repo.addCategory({
+          'restaurant_id': _rid,
+          'label': label.trim(),
+          'sort_order': categories.length,
+        }),
+      );
       return true;
     } catch (e) {
       showError(e);
@@ -108,8 +123,9 @@ class MenuManagerController extends GetxController {
   Future<bool> renameCategory(MenuCategoryModel category, String label) async {
     isSaving.value = true;
     try {
-      await _repo.updateCategory(category.id, {'label': label.trim()});
-      await load(silent: true);
+      _showCategory(
+        await _repo.updateCategory(category.id, {'label': label.trim()}),
+      );
       return true;
     } catch (e) {
       showError(e);
@@ -122,7 +138,12 @@ class MenuManagerController extends GetxController {
   Future<void> deleteCategory(MenuCategoryModel category) async {
     try {
       await _repo.deleteCategory(category.id);
-      await load(silent: true);
+      categories.removeWhere((other) => other.id == category.id);
+      items.removeWhere((item) => item.categoryId == category.id);
+      if (selectedCategoryId.value == category.id) {
+        selectedCategoryId.value = '';
+      }
+      _scheduleReload();
     } catch (e) {
       showError(e);
     }
@@ -163,15 +184,16 @@ class MenuManagerController extends GetxController {
         'add_ons': addOns.map((option) => option.toMap()).toList(),
       };
       if (existing == null) {
-        await _repo.addItem({
-          ...data,
-          'restaurant_id': _rid,
-          'sort_order': items.length,
-        });
+        _showItem(
+          await _repo.addItem({
+            ...data,
+            'restaurant_id': _rid,
+            'sort_order': items.length,
+          }),
+        );
       } else {
-        await _repo.updateItem(existing.id, data);
+        _showItem(await _repo.updateItem(existing.id, data));
       }
-      await load(silent: true);
       return true;
     } catch (e) {
       showError(e);
@@ -223,8 +245,9 @@ class MenuManagerController extends GetxController {
 
   Future<void> toggleSoldOut(MenuItemModel item) async {
     try {
-      await _repo.updateItem(item.id, {'stock': item.soldOut ? 'in' : 'out'});
-      await load(silent: true);
+      _showItem(
+        await _repo.updateItem(item.id, {'stock': item.soldOut ? 'in' : 'out'}),
+      );
     } catch (e) {
       showError(e);
     }
@@ -233,7 +256,8 @@ class MenuManagerController extends GetxController {
   Future<void> deleteItem(MenuItemModel item) async {
     try {
       await _repo.deleteItem(item.id);
-      await load(silent: true);
+      items.removeWhere((other) => other.id == item.id);
+      _scheduleReload();
     } catch (e) {
       showError(e);
     }

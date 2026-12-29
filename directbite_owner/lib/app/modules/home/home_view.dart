@@ -3,70 +3,71 @@ import 'package:get/get.dart';
 
 import '../../controllers/home_controller.dart';
 import '../../controllers/orders_controller.dart';
-import '../../core/app_theme.dart';
+import '../../core/app_colors.dart';
+import '../account/account_view.dart';
 import '../dashboard/dashboard_view.dart';
 import '../menu/menu_view.dart';
 import '../offers/offers_view.dart';
 import '../orders/orders_view.dart';
-import '../settings/settings_view.dart';
+import 'app_bottom_nav.dart';
+import '../../widgets/motion.dart';
 
-class HomeView extends GetView<HomeController> {
+class HomeView extends StatefulWidget {
   const HomeView({super.key});
+
+  @override
+  State<HomeView> createState() => _HomeViewState();
+}
+
+class _HomeViewState extends State<HomeView> {
+  static const _pages = [
+    DashboardView(),
+    OrdersView(),
+    MenuView(),
+    OffersView(),
+    AccountView(),
+  ];
+
+  final controller = Get.find<HomeController>();
+
+  /// A tab is built when it is first opened, so it can be seen coming in.
+  final _opened = <int>{};
 
   @override
   Widget build(BuildContext context) {
     final orders = Get.find<OrdersController>();
-    return Obx(() {
-      final newOrders = orders.newCount;
-      return Scaffold(
-        body: IndexedStack(
-          index: controller.index.value,
-          children: const [
-            DashboardView(),
-            OrdersView(),
-            MenuView(),
-            OffersView(),
-            SettingsView(),
-          ],
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      extendBody: true,
+      body: Obx(() {
+        final current = controller.index.value;
+        _opened.add(current);
+        return TabFade(
+          index: current,
+          child: IndexedStack(
+            index: current,
+            children: [
+              for (final (index, page) in _pages.indexed)
+                _opened.contains(index) ? page : const SizedBox.shrink(),
+            ],
+          ),
+        );
+      }),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.only(bottom: 10),
+        child: Obx(
+          () => AppBottomNav(
+            currentIndex: controller.index.value,
+            newOrders: orders.newCount,
+            onTap: (index) {
+              // Or the keyboard of the last tab stays open over the next one.
+              FocusManager.instance.primaryFocus?.unfocus();
+              controller.changeTab(index);
+            },
+          ),
         ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: controller.index.value,
-          onDestinationSelected: controller.changeTab,
-          backgroundColor: Colors.white,
-          indicatorColor: AppColors.primarySoft,
-          destinations: [
-            const NavigationDestination(
-              icon: Icon(Icons.dashboard_outlined),
-              selectedIcon: Icon(Icons.dashboard),
-              label: 'Home',
-            ),
-            NavigationDestination(
-              icon: Badge(
-                label: Text('$newOrders'),
-                isLabelVisible: newOrders > 0,
-                child: const Icon(Icons.receipt_long_outlined),
-              ),
-              selectedIcon: const Icon(Icons.receipt_long),
-              label: 'Orders',
-            ),
-            const NavigationDestination(
-              icon: Icon(Icons.restaurant_menu_outlined),
-              selectedIcon: Icon(Icons.restaurant_menu),
-              label: 'Menu',
-            ),
-            const NavigationDestination(
-              icon: Icon(Icons.local_offer_outlined),
-              selectedIcon: Icon(Icons.local_offer),
-              label: 'Deals',
-            ),
-            const NavigationDestination(
-              icon: Icon(Icons.settings_outlined),
-              selectedIcon: Icon(Icons.settings),
-              label: 'Settings',
-            ),
-          ],
-        ),
-      );
-    });
+      ),
+    );
   }
 }

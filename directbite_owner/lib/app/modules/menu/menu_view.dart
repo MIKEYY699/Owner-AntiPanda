@@ -2,12 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../controllers/menu_manager_controller.dart';
-import '../../core/app_theme.dart';
+import '../../core/app_colors.dart';
+import '../../core/app_text.dart';
 import '../../core/helpers.dart';
 import '../../data/models/menu_models.dart';
-import '../../widgets/common_widgets.dart';
+import '../../widgets/app_search_field.dart';
+import '../../widgets/choice_pill.dart';
+import '../../widgets/empty_state.dart';
+import '../../widgets/net_image.dart';
+import '../../widgets/tab_page.dart';
+import '../../widgets/top_bar.dart';
+import 'categories_sheet.dart';
 import 'menu_item_form_view.dart';
+import 'starter_categories.dart';
+import '../../widgets/motion.dart';
 
+/// Dishes by category. Tap one to edit it; the switch marks it sold out.
 class MenuView extends StatefulWidget {
   const MenuView({super.key});
 
@@ -16,412 +26,377 @@ class MenuView extends StatefulWidget {
 }
 
 class _MenuViewState extends State<MenuView> {
-  final _searchController = TextEditingController();
-  String _searchQuery = '';
+  final _menu = Get.find<MenuManagerController>();
+  final _search = TextEditingController();
+  bool _soldOutOnly = false;
 
   @override
   void dispose() {
-    _searchController.dispose();
+    _search.dispose();
     super.dispose();
   }
 
+  void _openCategories() => showSheet(const CategoriesSheet());
+
+  void _addDish([String? categoryId]) =>
+      Get.to<void>(() => MenuItemFormView(categoryId: categoryId));
+
+  void _showCategory(String id) {
+    setState(() => _soldOutOnly = false);
+    _menu.selectedCategoryId.value = id;
+  }
+
+  Future<void> _addStarters(List<String> labels) async {
+    for (final label in labels) {
+      if (!await _menu.addCategory(label)) return;
+    }
+  }
+
+  bool _matches(MenuItemModel item, String query) => [
+    item.name,
+    item.description,
+    _menu.categoryName(item.categoryId),
+  ].join(' ').toLowerCase().contains(query);
+
   @override
   Widget build(BuildContext context) {
-    final controller = Get.find<MenuManagerController>();
-
-    return Scaffold(
-      appBar: buildAppBar(
+    return Obx(() {
+      final noCategories = _menu.categories.isEmpty;
+      final loading =
+          _menu.isLoading.value && _menu.items.isEmpty && noCategories;
+      return TabPage(
         title: 'Menu',
-        showBack: false,
         actions: [
-          IconButton(
-            tooltip: 'Manage categories',
-            icon: const Icon(Icons.category_outlined),
-            onPressed: () => _openCategories(controller),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'menu-add-dish',
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text('Add dish'),
-        onPressed: () {
-          if (controller.categories.isEmpty) {
-            showError(
-              'Add a category first (for example "Mains"), then add dishes to it.',
-            );
-            _openCategories(controller);
-          } else {
-            Get.to(() => const MenuItemFormView());
-          }
-        },
-      ),
-      body: Obx(() {
-        if (controller.isLoading.value &&
-            controller.items.isEmpty &&
-            controller.categories.isEmpty) {
-          return const Center(
-            child: CircularProgressIndicator(color: AppColors.primary),
-          );
-        }
-        if (controller.categories.isEmpty) {
-          return EmptyState(
-            icon: Icons.restaurant_menu,
-            title: 'Your menu is empty',
-            message: 'Start by adding a category like "Starters" or "Mains", then add your dishes.',
-            actionLabel: 'Add a category',
-            onAction: () => _openCategories(controller),
-          );
-        }
-        final query = _searchQuery;
-        final shown = controller.visibleItems.where((item) {
-          if (query.isEmpty) return true;
-          return item.name.toLowerCase().contains(query) ||
-              item.description.toLowerCase().contains(query) ||
-              controller
-                  .categoryName(item.categoryId)
-                  .toLowerCase()
-                  .contains(query);
-        }).toList();
-        return Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: TextField(
-                controller: _searchController,
-                decoration: inputDeco('Search dishes', icon: Icons.search)
-                    .copyWith(
-                      suffixIcon: _searchController.text.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: 'Clear search',
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _searchQuery = '');
-                              },
-                              icon: const Icon(Icons.close),
-                            ),
-                    ),
-                onChanged: (value) =>
-                    setState(() => _searchQuery = value.trim().toLowerCase()),
-              ),
-            ),
-            SizedBox(
-              height: 50,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                children: [
-                  _chip(
-                    'All',
-                    controller.selectedCategoryId.value.isEmpty,
-                    () => controller.selectedCategoryId.value = '',
-                  ),
-                  for (final c in controller.categories)
-                    _chip(
-                      c.label,
-                      controller.selectedCategoryId.value == c.id,
-                      () => controller.selectedCategoryId.value = c.id,
-                    ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: RefreshIndicator(
-                color: AppColors.primary,
-                onRefresh: () => controller.load(silent: true),
-                child: shown.isEmpty
-                    ? ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        children: [
-                          SizedBox(
-                            height: 360,
-                            child: EmptyState(
-                              icon: Icons.fastfood_outlined,
-                              title: query.isEmpty
-                                  ? 'No dishes here yet'
-                                  : 'No matching dishes',
-                              message: query.isEmpty
-                                  ? 'Tap "Add dish" to create your first one.'
-                                  : 'Try another dish name, description, or category.',
-                            ),
-                          ),
-                        ],
-                      )
-                    : ListView.builder(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                        itemCount: shown.length,
-                        itemBuilder: (context, i) => _ItemTile(item: shown[i]),
-                      ),
-              ),
-            ),
+          if (!noCategories) ...[
+            TopBarButton(label: 'Add dish', onTap: _addDish),
           ],
-        );
-      }),
-    );
-  }
-
-  Widget _chip(String label, bool selected, VoidCallback onTap) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8, top: 6, bottom: 6),
-      child: ChoiceChip(
-        label: Text(label),
-        selected: selected,
-        onSelected: (_) => onTap(),
-      ),
-    );
-  }
-
-  // ---------- categories sheet ----------
-  void _openCategories(MenuManagerController controller) {
-    Get.bottomSheet(
-      Container(
-        constraints: BoxConstraints(maxHeight: Get.height * 0.7),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ],
+        child: FadeSwap(
+          fill: true,
+          child: loading
+              ? const LoadingList(key: ValueKey('loading'))
+              : noCategories
+              ? RefreshList(
+                  key: const ValueKey('start'),
+                  onRefresh: () => _menu.load(silent: true),
+                  itemCount: 1,
+                  itemBuilder: (_, _) => Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Reveal(
+                      child: StarterCategories(
+                        saving: _menu.isSaving.value,
+                        onAdd: _addStarters,
+                        onOther: () => editCategory(_menu),
+                      ),
+                    ),
+                  ),
+                )
+              : KeyedSubtree(key: const ValueKey('dishes'), child: _dishes()),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+      );
+    });
+  }
+
+  Widget _dishes() {
+    final query = _search.text.trim().toLowerCase();
+    final selected = _menu.selectedCategoryId.value;
+    final soldOut = _menu.items.where((item) => item.soldOut).length;
+    final soldOutOnly = _soldOutOnly && soldOut > 0;
+    final shown = (soldOutOnly ? _menu.items : _menu.visibleItems)
+        .where((item) => !soldOutOnly || item.soldOut)
+        .where((item) => query.isEmpty || _matches(item, query))
+        .toList();
+
+    // One flat list of categories and dishes, so long menus stay smooth.
+    final rows = <Object>[];
+    if (query.isEmpty && !soldOutOnly) {
+      for (final category in _menu.categories) {
+        if (selected.isNotEmpty && category.id != selected) continue;
+        rows
+          ..add(category)
+          ..addAll(shown.where((item) => item.categoryId == category.id));
+      }
+    } else {
+      rows.addAll(shown);
+    }
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+          child: AppSearchField(
+            controller: _search,
+            hint: 'Search dishes',
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+        Row(
           children: [
-            const Text(
-              'Categories',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Group your dishes, for example Starters, Mains, Drinks.',
-              style: TextStyle(color: AppColors.muted),
-            ),
-            const SizedBox(height: 8),
-            Flexible(
-              child: Obx(
-                () => ListView(
-                  shrinkWrap: true,
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(left: 16, right: 8),
+                child: Row(
+                  spacing: 8,
                   children: [
-                    for (final c in controller.categories)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          c.label,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.edit_outlined),
-                              onPressed: () =>
-                                  _categoryDialog(controller, existing: c),
-                            ),
-                            IconButton(
-                              icon: const Icon(
-                                Icons.delete_outline,
-                                color: AppColors.danger,
-                              ),
-                              onPressed: () async {
-                                final ok = await confirmDialog(
-                                  'Delete "${c.label}"?',
-                                  'All dishes inside this category will be deleted too.',
-                                );
-                                if (ok) controller.deleteCategory(c);
-                              },
-                            ),
-                          ],
-                        ),
+                    ChoicePill(
+                      label: 'All',
+                      selected: selected.isEmpty && !soldOutOnly,
+                      onTap: () => _showCategory(''),
+                    ),
+                    if (soldOut > 0)
+                      ChoicePill(
+                        label: 'Sold out',
+                        trailing: Text('$soldOut'),
+                        selected: soldOutOnly,
+                        onTap: () => setState(() => _soldOutOnly = true),
+                      ),
+                    for (final category in _menu.categories)
+                      ChoicePill(
+                        label: category.label,
+                        selected: selected == category.id && !soldOutOnly,
+                        onTap: () => _showCategory(category.id),
                       ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 8),
-            FilledButton.icon(
-              onPressed: () => _categoryDialog(controller),
-              icon: const Icon(Icons.add),
-              label: const Text('Add category'),
+            TextButton(
+              onPressed: _openCategories,
+              child: const Text('Edit', semanticsLabel: 'Edit categories'),
             ),
+            const SizedBox(width: 6),
           ],
         ),
-      ),
-      isScrollControlled: true,
-    );
-  }
-
-  Future<void> _categoryDialog(
-    MenuManagerController controller, {
-    MenuCategoryModel? existing,
-  }) async {
-    final text = TextEditingController(text: existing?.label ?? '');
-    final saved = await Get.dialog<bool>(
-      AlertDialog(
-        title: Text(existing == null ? 'New category' : 'Rename category'),
-        content: TextField(
-          controller: text,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: inputDeco('Name', hint: 'Mains'),
+        const SizedBox(height: 4),
+        Expanded(
+          // Another category starts at the top and comes in again.
+          child: RevealScope(
+            key: ValueKey('$selected $soldOutOnly'),
+            child: RefreshList(
+              onRefresh: () => _menu.load(silent: true),
+              itemCount: rows.isEmpty ? 1 : rows.length,
+              itemBuilder: (context, i) {
+                if (rows.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: EmptyState(
+                      icon: Icons.search_off_rounded,
+                      title: 'No matching dishes',
+                      message: 'Try another name or category.',
+                    ),
+                  );
+                }
+                final row = rows[i];
+                if (row is MenuCategoryModel) {
+                  return Reveal(
+                    key: ValueKey('category ${row.id}'),
+                    id: 'category ${row.id}',
+                    index: i,
+                    child: _CategoryTitle(
+                      category: row,
+                      dishes: shown
+                          .where((item) => item.categoryId == row.id)
+                          .length,
+                      first: i == 0,
+                      onAdd: () => _addDish(row.id),
+                    ),
+                  );
+                }
+                row as MenuItemModel;
+                return Reveal(
+                  key: ValueKey(row.id),
+                  id: row.id,
+                  index: i,
+                  child: _DishRow(
+                    item: row,
+                    divider: i > 0 && rows[i - 1] is MenuItemModel,
+                  ),
+                );
+              },
+            ),
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Get.back(result: false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Get.back(result: text.text.trim().isNotEmpty),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+      ],
     );
-    final label = text.text.trim();
-    if (saved != true) return;
-    if (existing == null) {
-      await controller.addCategory(label);
-    } else {
-      await controller.renameCategory(existing, label);
-    }
   }
 }
 
-class _ItemTile extends StatelessWidget {
-  const _ItemTile({required this.item});
+class _CategoryTitle extends StatelessWidget {
+  const _CategoryTitle({
+    required this.category,
+    required this.dishes,
+    required this.first,
+    required this.onAdd,
+  });
 
-  final MenuItemModel item;
+  final MenuCategoryModel category;
+  final int dishes;
+  final bool first;
+  final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
-    final controller = Get.find<MenuManagerController>();
-
-    StatusPill? stockPill;
-    if (item.stock == 'out') {
-      stockPill = const StatusPill(
-        text: 'Sold out',
-        color: AppColors.danger,
-        background: AppColors.dangerSoft,
-      );
-    } else if (item.stock == 'low') {
-      stockPill = const StatusPill(
-        text: 'Low stock',
-        color: AppColors.warning,
-        background: AppColors.warningSoft,
-      );
-    }
-
-    return AppCard(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
-      onTap: () => Get.to(() => MenuItemFormView(item: item)),
-      child: Row(
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, first ? 6 : 20, 6, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (item.image.isNotEmpty) ...[
-            NetImage(url: item.image, width: 64, height: 64),
-            const SizedBox(width: 12),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        item.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                    if (item.popular)
-                      const Padding(
-                        padding: EdgeInsets.only(left: 6),
-                        child: Icon(
-                          Icons.local_fire_department,
-                          size: 16,
-                          color: AppColors.warning,
-                        ),
-                      ),
-                  ],
-                ),
-                if (item.description.isNotEmpty)
-                  Text(
-                    item.description,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.muted,
-                      fontSize: 13,
-                    ),
+          Row(
+            children: [
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    text: category.label,
+                    children: [
+                      if (dishes > 0)
+                        TextSpan(text: '  $dishes', style: AppText.detail),
+                    ],
                   ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    if (item.hasDiscount) ...[
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              if (dishes > 0)
+                IconButton(
+                  tooltip: 'Add a dish to ${category.label}',
+                  onPressed: onAdd,
+                  icon: Icon(Icons.add_rounded, color: AppColors.primary),
+                ),
+            ],
+          ),
+          if (dishes == 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 8, right: 10),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: onAdd,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: Text('Add a dish to ${category.label}'),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DishRow extends StatelessWidget {
+  const _DishRow({required this.item, required this.divider});
+
+  final MenuItemModel item;
+  final bool divider;
+
+  @override
+  Widget build(BuildContext context) {
+    final note = item.soldOut
+        ? 'Sold out'
+        : item.stock == 'low'
+        ? 'Low stock'
+        : item.popular
+        ? 'Popular'
+        : null;
+    return Column(
+      children: [
+        if (divider) const Divider(indent: 98, endIndent: 16),
+        InkWell(
+          onTap: () => Get.to<void>(() => MenuItemFormView(item: item)),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+            child: Row(
+              children: [
+                AnimatedOpacity(
+                  duration: Motion.of(context),
+                  opacity: item.soldOut ? 0.5 : 1,
+                  child: NetImage(
+                    url: item.image,
+                    width: 68,
+                    height: 68,
+                    radius: 14,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        money(item.promoPrice!),
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.primary,
+                        item.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: item.soldOut
+                            ? AppText.name.copyWith(
+                                color: AppColors.mutedForeground,
+                              )
+                            : AppText.name,
+                      ),
+                      if (item.description.isNotEmpty)
+                        Text(
+                          item.description,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.detail,
+                        ),
+                      FadeSwap(
+                        child: Text.rich(
+                          key: ValueKey(note),
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: money(
+                                  item.hasDiscount
+                                      ? item.promoPrice!
+                                      : item.price,
+                                ),
+                                style: TextStyle(
+                                  color: AppColors.foreground,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              if (item.hasDiscount) ...[
+                                const TextSpan(text: '  '),
+                                TextSpan(
+                                  text: money(item.price),
+                                  style: const TextStyle(
+                                    decoration: TextDecoration.lineThrough,
+                                  ),
+                                ),
+                              ],
+                              if (note != null)
+                                TextSpan(
+                                  text: ' · $note',
+                                  style: item.stock == 'in'
+                                      ? null
+                                      : TextStyle(
+                                          color: item.soldOut
+                                              ? AppColors.destructive
+                                              : AppColors.warning,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                ),
+                            ],
+                          ),
+                          style: AppText.detail.copyWith(fontSize: 13),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        money(item.price),
-                        style: const TextStyle(
-                          color: AppColors.muted,
-                          decoration: TextDecoration.lineThrough,
-                        ),
-                      ),
-                    ] else
-                      Text(
-                        money(item.price),
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                    const Spacer(),
-                    if (stockPill != null) stockPill,
-                  ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Semantics(
+                  label: '${item.name} available',
+                  child: Switch(
+                    value: !item.soldOut,
+                    onChanged: (_) =>
+                        Get.find<MenuManagerController>().toggleSoldOut(item),
+                  ),
                 ),
               ],
             ),
           ),
-          PopupMenuButton<String>(
-            onSelected: (v) async {
-              if (v == 'edit') {
-                Get.to(() => MenuItemFormView(item: item));
-              } else if (v == 'stock') {
-                controller.toggleSoldOut(item);
-              } else if (v == 'delete') {
-                final ok = await confirmDialog(
-                  'Delete "${item.name}"?',
-                  'This cannot be undone.',
-                );
-                if (ok) controller.deleteItem(item);
-              }
-            },
-            itemBuilder: (context) => [
-              const PopupMenuItem(value: 'edit', child: Text('Edit')),
-              PopupMenuItem(
-                value: 'stock',
-                child: Text(item.soldOut ? 'Back in stock' : 'Mark sold out'),
-              ),
-              const PopupMenuItem(
-                value: 'delete',
-                child: Text(
-                  'Delete',
-                  style: TextStyle(color: AppColors.danger),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

@@ -1,21 +1,42 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:image_picker/image_picker.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../controllers/auth_controller.dart';
-import '../../controllers/menu_manager_controller.dart';
 import '../../controllers/restaurant_controller.dart';
-import '../../core/app_theme.dart';
+import '../../core/app_colors.dart';
+import '../../core/app_text.dart';
 import '../../core/helpers.dart';
 import '../../routes/app_routes.dart';
-import '../../widgets/common_widgets.dart';
+import '../../services/service_area.dart';
+import '../../widgets/choice_pill.dart';
+import '../../widgets/form_page.dart';
+import '../../widgets/map_picker.dart';
+import '../../widgets/photo_field.dart';
+import '../../widgets/segment_tabs.dart';
+import '../../widgets/step_lines.dart';
 
-/// Used twice: first-time setup (isNew = true) and "Edit restaurant" (isNew = false).
+enum RestaurantSection {
+  basics('Name and cuisine'),
+  location('Location'),
+  delivery('Delivery'),
+  hours('Opening hours'),
+  photo('Photo and offer');
+
+  const RestaurantSection(this.title);
+
+  final String title;
+}
+
+/// First-time setup asks one section after another. Later on, each section is
+/// a page of its own, opened from Account.
 class RestaurantFormView extends StatefulWidget {
-  const RestaurantFormView({super.key, required this.isNew});
+  const RestaurantFormView.setup({super.key}) : section = null;
 
-  final bool isNew;
+  const RestaurantFormView.edit(RestaurantSection this.section, {super.key});
+
+  /// Null during setup.
+  final RestaurantSection? section;
 
   @override
   State<RestaurantFormView> createState() => _RestaurantFormViewState();
@@ -23,15 +44,43 @@ class RestaurantFormView extends StatefulWidget {
 
 class _RestaurantFormViewState extends State<RestaurantFormView> {
   static const _cuisineChoices = [
-    'BBQ & Grill', 'Desi', 'Biryani', 'Burgers', 'Pizza', 'Italian',
-    'Chinese', 'Fast Food', 'Desserts', 'Breakfast', 'Drinks',
+    'BBQ & Grill',
+    'Desi',
+    'Biryani',
+    'Burgers',
+    'Pizza',
+    'Italian',
+    'Chinese',
+    'Fast Food',
+    'Desserts',
+    'Breakfast',
+    'Drinks',
   ];
 
-  final _formKey = GlobalKey<FormState>();
+  /// Photos are stored per restaurant, so that section comes after setup.
+  static const _steps = [
+    (
+      RestaurantSection.basics,
+      Icons.storefront_rounded,
+      'Tell customers who you are',
+    ),
+    (RestaurantSection.location, Icons.place_rounded, 'Where are you?'),
+    (
+      RestaurantSection.delivery,
+      Icons.delivery_dining_rounded,
+      'How do you deliver?',
+    ),
+    (RestaurantSection.hours, Icons.schedule_rounded, 'When are you open?'),
+  ];
+
+  final _formKeys = {
+    for (final section in RestaurantSection.values)
+      section: GlobalKey<FormState>(),
+  };
   final RestaurantController _rc = Get.find<RestaurantController>();
 
   final _name = TextEditingController();
-  final _zones = TextEditingController();
+  LatLng? _place;
   final _fee = TextEditingController(text: '99');
   final _minOrder = TextEditingController(text: '500');
   final _etaMin = TextEditingController(text: '25');
@@ -42,301 +91,564 @@ class _RestaurantFormViewState extends State<RestaurantFormView> {
   final _offer = TextEditingController();
   final List<String> _cuisines = [];
   int _tier = 2;
-  bool _isUploadingPhoto = false;
+  int _step = 0;
+  bool _uploading = false;
+
+  bool get _isSetup => widget.section == null;
+  RestaurantSection get _section => widget.section ?? _steps[_step].$1;
 
   @override
   void initState() {
     super.initState();
     final r = _rc.restaurant.value;
-    if (!widget.isNew && r != null) {
-      _name.text = r.name;
-      _zones.text = r.zones.join(', ');
-      _fee.text = '${r.deliveryFee}';
-      _minOrder.text = '${r.minOrder}';
-      _etaMin.text = '${r.etaMin}';
-      _etaMax.text = '${r.etaMax}';
-      _opens.text = r.opensAt ?? '';
-      _closes.text = r.closesAt;
-      _image.text = r.image;
-      _offer.text = r.offer ?? '';
-      _cuisines.addAll(r.cuisines);
-      _tier = r.priceTier;
-    }
+    if (_isSetup || r == null) return;
+    _name.text = r.name;
+    _place = r.place;
+    _fee.text = '${r.deliveryFee}';
+    _minOrder.text = '${r.minOrder}';
+    _etaMin.text = '${r.etaMin}';
+    _etaMax.text = '${r.etaMax}';
+    _opens.text = r.opensAt ?? '';
+    _closes.text = r.closesAt;
+    _image.text = r.image;
+    _offer.text = r.offer ?? '';
+    _cuisines.addAll(r.cuisines);
+    _tier = r.priceTier;
   }
 
   @override
   void dispose() {
-    for (final c in [_name, _zones, _fee, _minOrder, _etaMin, _etaMax, _opens, _closes, _image, _offer]) {
+    for (final c in [
+      _name, _fee, _minOrder, _etaMin, _etaMax, //
+      _opens, _closes, _image, _offer,
+    ]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  List<String> _split(String text) =>
-      text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-
-  Future<void> _pickTime(TextEditingController controller) async {
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: const TimeOfDay(hour: 11, minute: 0),
-    );
-    if (picked != null) setState(() => controller.text = formatTimeOfDay(picked));
-  }
-
-  Future<void> _uploadPhoto() async {
-    try {
-      final selected = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1600,
-        imageQuality: 85,
-      );
-      if (selected == null || !mounted) return;
-      setState(() => _isUploadingPhoto = true);
-      final url = await Get.find<MenuManagerController>().uploadImage(
-        fileName: selected.name,
-        bytes: await selected.readAsBytes(),
-        contentType: selected.mimeType,
-      );
-      if (url != null && mounted) setState(() => _image.text = url);
-    } catch (e) {
-      showError(e);
-    } finally {
-      if (mounted) setState(() => _isUploadingPhoto = false);
-    }
-  }
-
-  String? _number(String? v) => int.tryParse((v ?? '').trim()) == null ? 'Enter a number' : null;
-
-  Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    if (_cuisines.isEmpty) {
-      showError('Please choose at least one cuisine.');
-      return;
-    }
-    final etaMin = int.parse(_etaMin.text.trim());
-    final etaMax = int.parse(_etaMax.text.trim());
-    if (etaMax < etaMin) {
-      showError('Maximum delivery time must be bigger than the minimum.');
-      return;
-    }
-    final data = <String, dynamic>{
+  Map<String, dynamic> _data(RestaurantSection section) => switch (section) {
+    RestaurantSection.basics => {
       'name': _name.text.trim(),
       'alt': _name.text.trim(),
-      'cuisines': _cuisines,
-      'zones': _split(_zones.text),
+      'cuisines': _cuisines.toList(),
+      'price_tier': _tier,
+    },
+    RestaurantSection.location => {
+      'lat': _place!.latitude,
+      'lng': _place!.longitude,
+      // Every restaurant delivers in the whole town.
+      'zones': [ServiceArea.current.value.name],
+    },
+    RestaurantSection.delivery => {
       'delivery_fee': int.parse(_fee.text.trim()),
       'min_order': int.parse(_minOrder.text.trim()),
-      'eta_min': etaMin,
-      'eta_max': etaMax,
-      'price_tier': _tier,
-      'image': _image.text.trim(),
-      'closes_at': _closes.text.trim(),
+      'eta_min': int.parse(_etaMin.text.trim()),
+      'eta_max': int.parse(_etaMax.text.trim()),
+    },
+    RestaurantSection.hours => {
       'opens_at': _opens.text.trim().isEmpty ? null : _opens.text.trim(),
+      'closes_at': _closes.text.trim(),
+    },
+    RestaurantSection.photo => {
+      'image': _image.text.trim(),
       'offer': _offer.text.trim().isEmpty ? null : _offer.text.trim(),
-    };
-    final ok = await _rc.saveRestaurant(data, isNew: widget.isNew);
-    if (!ok) return;
-    if (widget.isNew) {
+    },
+  };
+
+  Future<void> _next() async {
+    if (!validateForm(_formKeys[_section]!)) return;
+    FocusScope.of(context).unfocus();
+    if (_isSetup && _step < _steps.length - 1) {
+      setState(() => _step++);
+      return;
+    }
+    final saved = await _rc.saveRestaurant({
+      for (final section in _isSetup ? RestaurantSection.values : [_section])
+        ..._data(section),
+    }, isNew: _isSetup);
+    if (!saved || !mounted) return;
+    if (_isSetup) {
       Get.offAllNamed(Routes.home);
     } else {
-      Get.back();
+      // Not Get.back, which would only close the "saved" message.
+      Navigator.of(context).pop();
     }
+  }
+
+  void _previous() {
+    FocusScope.of(context).unfocus();
+    setState(() => _step--);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: buildAppBar(
-        title: widget.isNew ? 'Set up your restaurant' : 'Edit restaurant',
-        showBack: !widget.isNew,
-        actions: [
-          if (widget.isNew)
-            TextButton(
-              onPressed: () => Get.find<AuthController>().signOut(),
-              child: const Text('Sign out'),
-            ),
+    final last = !_isSetup || _step == _steps.length - 1;
+    return PopScope(
+      canPop: !_isSetup || _step == 0,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _previous();
+      },
+      child: Obx(
+        () => FormPage(
+          title: _isSetup ? 'Set up your restaurant' : _section.title,
+          formKey: _formKeys[_section]!,
+          onBack: !_isSetup
+              ? () => Navigator.of(context).pop()
+              : _step > 0
+              ? _previous
+              : null,
+          actions: [
+            if (_isSetup && _step == 0)
+              TextButton(
+                onPressed: Get.find<AuthController>().signOut,
+                child: const Text('Sign out'),
+              ),
+          ],
+          header: _isSetup ? _progress() : null,
+          saveLabel: !last
+              ? 'Continue'
+              : _isSetup
+              ? 'Create restaurant'
+              : 'Save changes',
+          saving: _rc.isSaving.value || _uploading,
+          onSave: _next,
+          children: switch (_section) {
+            RestaurantSection.basics => _basics(),
+            RestaurantSection.location => _location(),
+            RestaurantSection.delivery => _delivery(),
+            RestaurantSection.hours => _hours(),
+            RestaurantSection.photo => _photo(),
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _progress() {
+    final (_, icon, question) = _steps[_step];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+      child: Column(
+        children: [
+          StepLines(count: _steps.length, done: _step),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: AppColors.primaryFill,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(icon, size: 26, color: Colors.white),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Step ${_step + 1} of ${_steps.length}',
+                      style: AppText.detail,
+                    ),
+                    Text(
+                      question,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ],
       ),
-      body: SafeArea(
-        child: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+    );
+  }
+
+  List<Widget> _basics() => [
+    FormCard(
+      icon: Icons.badge_outlined,
+      title: 'Name',
+      children: [
+        Labeled(
+          'Restaurant name',
+          child: TextFormField(
+            controller: _name,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(hintText: 'Haveli Karahi Point'),
+            validator: (v) => (v ?? '').trim().length < 2
+                ? 'Enter the restaurant name'
+                : null,
+          ),
+        ),
+      ],
+    ),
+    FormCard(
+      icon: Icons.ramen_dining_outlined,
+      title: 'Cuisine',
+      detail: 'Choose all that fit. Customers search by these.',
+      children: [
+        FormField<List<String>>(
+          validator: (_) =>
+              _cuisines.isEmpty ? 'Choose at least one cuisine' : null,
+          builder: (field) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (widget.isNew)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 16),
-                  child: Text(
-                    'Tell customers about your restaurant. You can change all of this later.',
-                    style: TextStyle(color: AppColors.muted),
-                  ),
-                ),
-              TextFormField(
-                controller: _name,
-                textCapitalization: TextCapitalization.words,
-                decoration: inputDeco('Restaurant name', icon: Icons.storefront_outlined),
-                validator: (v) => (v ?? '').trim().length < 2 ? 'Enter the restaurant name' : null,
-              ),
-              const SectionTitle('Cuisine'),
               Wrap(
                 spacing: 8,
-                runSpacing: 4,
+                runSpacing: 8,
                 children: [
-                  for (final c in _cuisineChoices)
-                    FilterChip(
-                      label: Text(c),
-                      selected: _cuisines.contains(c),
-                      onSelected: (on) => setState(() {
-                        if (on) {
-                          _cuisines.add(c);
-                        } else {
-                          _cuisines.remove(c);
-                        }
-                      }),
+                  // A cuisine set by DirectBite may not be in the list.
+                  for (final cuisine in {..._cuisineChoices, ..._cuisines})
+                    ChoicePill(
+                      label: cuisine,
+                      selected: _cuisines.contains(cuisine),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      onTap: () {
+                        setState(() {
+                          if (!_cuisines.remove(cuisine)) {
+                            _cuisines.add(cuisine);
+                          }
+                        });
+                        if (field.hasError) field.validate();
+                      },
                     ),
                 ],
               ),
-              const SectionTitle('Delivery'),
-              TextFormField(
-                controller: _zones,
-                decoration: inputDeco('Areas you deliver to',
-                    hint: 'Gulberg III, Model Town', icon: Icons.place_outlined),
-                validator: (v) => _split(v ?? '').isEmpty ? 'Add at least one area' : null,
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _fee,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: inputDeco('Delivery fee', prefixText: 'Rs '),
-                      validator: _number,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextFormField(
-                      controller: _minOrder,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: inputDeco('Minimum order', prefixText: 'Rs '),
-                      validator: _number,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _etaMin,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: inputDeco('Fastest (min)'),
-                      validator: _number,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextFormField(
-                      controller: _etaMax,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: inputDeco('Slowest (min)'),
-                      validator: _number,
-                    ),
-                  ),
-                ],
-              ),
-              const SectionTitle('Opening hours'),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _opens,
-                      readOnly: true,
-                      onTap: () => _pickTime(_opens),
-                      decoration: inputDeco('Opens (optional)', icon: Icons.schedule),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextFormField(
-                      controller: _closes,
-                      readOnly: true,
-                      onTap: () => _pickTime(_closes),
-                      decoration: inputDeco('Closes', icon: Icons.schedule),
-                      validator: (v) => (v ?? '').trim().isEmpty ? 'Pick a time' : null,
-                    ),
-                  ),
-                ],
-              ),
-              const SectionTitle('Price level'),
-              SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<int>(
-                  segments: const [
-                    ButtonSegment(value: 1, label: Text('Rs')),
-                    ButtonSegment(value: 2, label: Text('Rs Rs')),
-                    ButtonSegment(value: 3, label: Text('Rs Rs Rs')),
-                  ],
-                  selected: {_tier},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (s) => setState(() => _tier = s.first),
-                ),
-              ),
-              const SectionTitle('Photo and highlight'),
-              TextFormField(
-                controller: _image,
-                keyboardType: TextInputType.url,
-                decoration: inputDeco('Photo link (optional)',
-                    hint: 'https://...', icon: Icons.image_outlined),
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 8),
-              // Photos are stored per restaurant, so it has to exist first.
-              if (widget.isNew)
-                const Text(
-                  'You can upload a photo from your phone after creating the restaurant, in Settings.',
-                  style: TextStyle(color: AppColors.muted, fontSize: 13),
-                )
-              else
-                OutlinedButton.icon(
-                  onPressed: _isUploadingPhoto ? null : _uploadPhoto,
-                  icon: _isUploadingPhoto
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.add_photo_alternate_outlined),
-                  label: Text(
-                    _isUploadingPhoto ? 'Uploading photo...' : 'Upload from phone',
-                  ),
-                ),
-              if (_image.text.trim().isNotEmpty) ...[
-                const SizedBox(height: 10),
-                NetImage(url: _image.text.trim(), width: double.infinity, height: 160, radius: 14),
-              ],
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _offer,
-                decoration: inputDeco('Headline offer (optional)',
-                    hint: 'Free dessert on orders above Rs 2000', icon: Icons.local_offer_outlined),
-              ),
-              const SizedBox(height: 24),
-              Obx(() => PrimaryButton(
-                    label: widget.isNew ? 'Create restaurant' : 'Save changes',
-                    loading: _rc.isSaving.value || _isUploadingPhoto,
-                    onPressed: _save,
-                  )),
+              if (field.hasError) _FieldError(field.errorText!),
+              const SizedBox(height: 14),
             ],
           ),
         ),
+      ],
+    ),
+    FormCard(
+      icon: Icons.payments_outlined,
+      title: 'Prices',
+      detail: 'Compared with other restaurants near you.',
+      children: [
+        SegmentTabs<int>(
+          options: const {1: 'Low', 2: 'Medium', 3: 'High'},
+          selected: _tier,
+          onChanged: (tier) => setState(() => _tier = tier),
+        ),
+        const SizedBox(height: 12),
+      ],
+    ),
+  ];
+
+  List<Widget> _location() => [
+    FormCard(
+      icon: Icons.place_outlined,
+      title: 'Your place on the map',
+      detail:
+          'DirectBite is only for ${ServiceArea.current.value.name}. Your '
+          'restaurant must be inside the town, and delivers all over it.',
+      children: [
+        MapField(
+          title: 'Where is your restaurant?',
+          place: _place,
+          onChanged: (place) => setState(() => _place = place),
+        ),
+        const SizedBox(height: 14),
+      ],
+    ),
+  ];
+
+  List<Widget> _delivery() => [
+    FormCard(
+      icon: Icons.payments_outlined,
+      title: 'Costs',
+      children: [
+        FieldPair(
+          Labeled(
+            'Delivery fee',
+            child: NumberField(
+              controller: _fee,
+              prefix: 'Rs',
+              validator: _number,
+            ),
+          ),
+          Labeled(
+            'Minimum order',
+            child: NumberField(
+              controller: _minOrder,
+              prefix: 'Rs',
+              validator: _number,
+            ),
+          ),
+        ),
+      ],
+    ),
+    FormCard(
+      icon: Icons.timer_outlined,
+      title: 'Delivery time',
+      detail: 'From the order to the door.',
+      children: [
+        FieldPair(
+          Labeled(
+            'Fastest',
+            child: NumberField(
+              controller: _etaMin,
+              suffix: 'min',
+              validator: _number,
+            ),
+          ),
+          Labeled(
+            'Slowest',
+            child: NumberField(
+              controller: _etaMax,
+              suffix: 'min',
+              validator: (v) {
+                final fastest = int.tryParse(_etaMin.text.trim());
+                final slowest = int.tryParse((v ?? '').trim());
+                if (slowest != null && fastest != null && slowest < fastest) {
+                  return 'Must be at least $fastest';
+                }
+                return _number(v);
+              },
+            ),
+          ),
+        ),
+      ],
+    ),
+  ];
+
+  static const _usualHours = [
+    ('11:00 AM', '11:00 PM'),
+    ('12:00 PM', '12:00 AM'),
+    ('5:00 PM', '2:00 AM'),
+  ];
+
+  List<Widget> _hours() => [
+    FormCard(
+      icon: Icons.schedule_rounded,
+      title: 'Every day',
+      detail: 'Customers see these times on your page.',
+      children: [
+        FieldPair(
+          _TimeTile(
+            label: 'Opens',
+            icon: Icons.wb_sunny_outlined,
+            controller: _opens,
+            suggestedHour: 11,
+            onChanged: () => setState(() {}),
+          ),
+          _TimeTile(
+            label: 'Closes',
+            icon: Icons.nightlight_outlined,
+            controller: _closes,
+            suggestedHour: 23,
+            required: true,
+            onChanged: () => setState(() {}),
+          ),
+        ),
+        Text('Usual times', style: AppText.detail),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final (opens, closes) in _usualHours)
+              ChoicePill(
+                label:
+                    '${opens.replaceFirst(':00', '')} – '
+                    '${closes.replaceFirst(':00', '')}',
+                selected: _opens.text == opens && _closes.text == closes,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                onTap: () => setState(() {
+                  _opens.text = opens;
+                  _closes.text = closes;
+                }),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+      ],
+    ),
+    Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Text(
+        'These times do not stop orders. To stop them, choose Closed on the '
+        'Home tab.',
+        style: AppText.detail,
       ),
+    ),
+  ];
+
+  List<Widget> _photo() => [
+    FormCard(
+      icon: Icons.photo_camera_outlined,
+      title: 'Photo',
+      detail: 'The first thing customers see. Your best dish works well.',
+      children: [
+        PhotoField(
+          url: _image,
+          onUploading: (value) => setState(() => _uploading = value),
+        ),
+      ],
+    ),
+    FormCard(
+      icon: Icons.campaign_outlined,
+      title: 'Headline offer',
+      detail: 'Optional. A short line below your name.',
+      children: [
+        Labeled(
+          'Offer',
+          help: 'This is only text. For discounts, use Deals.',
+          child: TextFormField(
+            controller: _offer,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              hintText: 'Free dessert above Rs 2,000',
+            ),
+          ),
+        ),
+      ],
+    ),
+  ];
+
+  String? _number(String? value) =>
+      int.tryParse((value ?? '').trim()) == null ? 'Enter a number' : null;
+}
+
+class _FieldError extends StatelessWidget {
+  const _FieldError(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Text(
+      text,
+      style: AppText.detail.copyWith(color: AppColors.destructive),
+    ),
+  );
+}
+
+/// A time in large type. Tap it to change it.
+class _TimeTile extends StatelessWidget {
+  const _TimeTile({
+    required this.label,
+    required this.icon,
+    required this.controller,
+    required this.suggestedHour,
+    required this.onChanged,
+    this.required = false,
+  });
+
+  final String label;
+  final IconData icon;
+  final TextEditingController controller;
+  final int suggestedHour;
+  final bool required;
+  final VoidCallback onChanged;
+
+  Future<void> _pick(BuildContext context) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime:
+          parseTimeOfDay(controller.text) ??
+          TimeOfDay(hour: suggestedHour, minute: 0),
+    );
+    if (picked == null || !context.mounted) return;
+    controller.text = formatTimeOfDay(picked);
+    onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final time = controller.text.trim();
+    return FormField<String>(
+      validator: (_) => required && controller.text.trim().isEmpty
+          ? 'Pick a closing time'
+          : null,
+      builder: (field) {
+        // A usual time below may have filled it in since.
+        final error = time.isEmpty ? field.errorText : null;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Material(
+                color: AppColors.background,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(
+                    color: error == null
+                        ? AppColors.border
+                        : AppColors.destructive,
+                  ),
+                ),
+                child: InkWell(
+                  onTap: () => _pick(context),
+                  child: Stack(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(icon, size: 22, color: AppColors.primary),
+                            const SizedBox(height: 12),
+                            Text(
+                              required || time.isNotEmpty
+                                  ? label
+                                  : '$label (optional)',
+                              style: AppText.detail,
+                            ),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                time.isEmpty ? 'Pick a time' : time,
+                                style: Theme.of(context).textTheme.titleLarge
+                                    ?.copyWith(
+                                      color: time.isEmpty
+                                          ? AppColors.mutedForeground
+                                          : null,
+                                    ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!required && time.isNotEmpty)
+                        Positioned(
+                          top: 0,
+                          right: 0,
+                          child: IconButton(
+                            tooltip: 'Remove the time',
+                            onPressed: () {
+                              controller.clear();
+                              onChanged();
+                            },
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: AppColors.mutedForeground,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              if (error != null) _FieldError(error),
+            ],
+          ),
+        );
+      },
     );
   }
 }

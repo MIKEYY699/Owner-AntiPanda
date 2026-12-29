@@ -5,6 +5,8 @@ import '../models/offer_models.dart';
 class OfferRepository {
   SupabaseClient get _db => Supabase.instance.client;
 
+  /// Live updates for deals. The database sends none for coupons, and asking
+  /// for them here would stop the ones for deals as well.
   RealtimeChannel subscribe(
     String restaurantId, {
     required void Function() onChange,
@@ -23,13 +25,6 @@ class OfferRepository {
           filter: filter,
           callback: (payload) => onChange(),
         )
-        .onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: 'coupons',
-          filter: filter,
-          callback: (payload) => onChange(),
-        )
         .subscribe();
   }
 
@@ -42,7 +37,7 @@ class OfferRepository {
         .from('offers')
         .select()
         .eq('restaurant_id', restaurantId)
-        .order('sort_order');
+        .order('sort_order', ascending: true);
     return rows.map((r) => OfferModel.fromMap(r)).toList();
   }
 
@@ -51,24 +46,41 @@ class OfferRepository {
     return rows.map((r) => CouponModel.fromMap(r)).toList();
   }
 
-  Future<void> addOffer(Map<String, dynamic> data) async {
-    await _db.from('offers').insert(data);
+  Future<OfferModel> addOffer(Map<String, dynamic> data) async {
+    final row = await _db.from('offers').insert(data).select().single();
+    return OfferModel.fromMap(row);
   }
 
-  Future<void> updateOffer(String id, Map<String, dynamic> data) async {
-    await _db.from('offers').update(data).eq('id', id).select().single();
+  Future<OfferModel> updateOffer(String id, Map<String, dynamic> data) async {
+    final row = await _db
+        .from('offers')
+        .update(data)
+        .eq('id', id)
+        .select()
+        .single();
+    return OfferModel.fromMap(row);
   }
 
   Future<void> deleteOffer(String id) async {
     await _db.from('offers').delete().eq('id', id);
   }
 
-  Future<void> addCoupon(Map<String, dynamic> data) async {
-    await _db.from('coupons').insert(data);
+  Future<CouponModel> addCoupon(Map<String, dynamic> data) async {
+    final row = await _db.from('coupons').insert(data).select().single();
+    return CouponModel.fromMap(row);
   }
 
-  Future<void> updateCoupon(String code, Map<String, dynamic> data) async {
-    await _db.from('coupons').update(data).eq('code', code).select().single();
+  Future<CouponModel> updateCoupon(
+    String code,
+    Map<String, dynamic> data,
+  ) async {
+    final row = await _db
+        .from('coupons')
+        .update(data)
+        .eq('code', code)
+        .select()
+        .single();
+    return CouponModel.fromMap(row);
   }
 
   Future<void> deleteCoupon(String code) async {

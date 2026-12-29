@@ -1,17 +1,45 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 
 import '../../controllers/offers_controller.dart';
-import '../../core/app_theme.dart';
+import '../../controllers/restaurant_controller.dart';
+import '../../core/app_text.dart';
 import '../../core/helpers.dart';
 import '../../data/models/offer_models.dart';
-import '../../widgets/common_widgets.dart';
+import '../../widgets/form_page.dart';
+import '../../widgets/segment_tabs.dart';
+import 'deal_ticket.dart';
+
+class DealIdea {
+  const DealIdea({
+    required this.icon,
+    required this.title,
+    required this.description,
+    this.kind,
+    this.value = 0,
+    this.maxDiscount,
+    this.minSpend = 0,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+
+  /// percent, fixed, or null for a deal without a code.
+  final String? kind;
+  final int value;
+  final int? maxDiscount;
+  final int minSpend;
+}
 
 class OfferFormView extends StatefulWidget {
-  const OfferFormView({super.key, this.offer});
+  const OfferFormView({super.key, this.offer, this.idea});
 
   final OfferModel? offer; // null = creating a new deal
+
+  /// Fills in a new deal. The owner still checks and publishes it.
+  final DealIdea? idea;
 
   @override
   State<OfferFormView> createState() => _OfferFormViewState();
@@ -41,6 +69,19 @@ class _OfferFormViewState extends State<OfferFormView> {
   void initState() {
     super.initState();
     final offer = widget.offer;
+    final idea = widget.idea;
+    if (idea != null) {
+      _title.text = idea.title;
+      _description.text = idea.description;
+      if (idea.kind != null) {
+        _useCode = true;
+        _kind = idea.kind!;
+        _value.text = '${idea.value}';
+        _maxDiscount.text = '${idea.maxDiscount ?? ''}';
+        _minSpend.text = '${idea.minSpend}';
+        _code.text = _suggestedCode(idea.value);
+      }
+    }
     if (offer != null) {
       _title.text = offer.title;
       _description.text = offer.description;
@@ -52,44 +93,48 @@ class _OfferFormViewState extends State<OfferFormView> {
         _code.text = offer.code!;
         _kind = coupon.kind;
         _value.text = '${coupon.value}';
-        _maxDiscount.text = coupon.maxDiscount == null ? '' : '${coupon.maxDiscount}';
+        _maxDiscount.text = coupon.maxDiscount == null
+            ? ''
+            : '${coupon.maxDiscount}';
         _minSpend.text = '${coupon.minSpend}';
         _expiresAt = coupon.expiresAt;
         _maxUses.text = coupon.maxUses == null ? '' : '${coupon.maxUses}';
-        _maxUsesPerCustomer.text = coupon.maxUsesPerCustomer == null ? '' : '${coupon.maxUsesPerCustomer}';
+        _maxUsesPerCustomer.text = coupon.maxUsesPerCustomer == null
+            ? ''
+            : '${coupon.maxUsesPerCustomer}';
       }
     }
   }
 
+  /// Codes are shared by all restaurants, so this one starts with the name.
+  String _suggestedCode(int value) {
+    final name = (Get.find<RestaurantController>().restaurant.value?.name ?? '')
+        .toUpperCase()
+        .replaceAll(RegExp('[^A-Z0-9]'), '');
+    return '${name.length > 8 ? name.substring(0, 8) : name}$value';
+  }
+
   @override
   void dispose() {
-    for (final c in [_title, _description, _expires, _code, _value, _maxDiscount, _minSpend, _maxUses, _maxUsesPerCustomer]) {
+    for (final c in [
+      _title,
+      _description,
+      _expires,
+      _code,
+      _value,
+      _maxDiscount,
+      _minSpend,
+      _maxUses,
+      _maxUsesPerCustomer,
+    ]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  void _clearForm() {
-    _formKey.currentState?.reset();
-    _title.clear();
-    _description.clear();
-    _expires.clear();
-    _code.clear();
-    _value.clear();
-    _maxDiscount.clear();
-    _minSpend.text = '0';
-    _maxUses.clear();
-    _maxUsesPerCustomer.clear();
-    setState(() {
-      _expiresAt = null;
-      _tone = 'primary';
-      _useCode = false;
-      _kind = 'percent';
-    });
-  }
-
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!validateForm(_formKey)) return;
+    FocusScope.of(context).unfocus();
 
     DiscountInput? discount;
     if (_useCode) {
@@ -98,7 +143,9 @@ class _OfferFormViewState extends State<OfferFormView> {
         code: _code.text.trim().toUpperCase(),
         kind: _kind,
         value: int.parse(_value.text.trim()),
-        maxDiscount: (_kind == 'percent' && maxText.isNotEmpty) ? int.parse(maxText) : null,
+        maxDiscount: (_kind == 'percent' && maxText.isNotEmpty)
+            ? int.parse(maxText)
+            : null,
         minSpend: int.tryParse(_minSpend.text.trim()) ?? 0,
         expiresAt: _expiresAt,
         maxUses: _positive(_maxUses.text),
@@ -115,27 +162,24 @@ class _OfferFormViewState extends State<OfferFormView> {
       discount: discount,
     );
     if (!ok || !mounted) return;
-    if (_isEdit) {
-      await showSavedDialog(
-        title: 'Deal updated',
-        message: '"${_title.text.trim()}" has been updated successfully.',
-        buttonLabel: 'Done',
-      );
-      Get.back();
-    } else {
-      final savedName = _title.text.trim();
-      _clearForm();
-      await showSavedDialog(
-        title: 'Deal published',
-        message: '"$savedName" is now live for customers.',
-        buttonLabel: 'Add another',
-      );
-    }
+    showSuccess(_isEdit ? 'Deal saved' : 'Your deal is live');
+    Navigator.of(context).pop();
   }
 
-  static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  Future<void> _delete(OfferModel offer) async {
+    final ok = await confirmDialog(
+      'Delete this deal?',
+      offer.code == null
+          ? 'Customers will no longer see it.'
+          : 'Its discount code ${offer.code} will stop working too.',
+    );
+    if (!ok) return;
+    await _offers.deleteOffer(offer);
+    final gone = !_offers.offers.any((other) => other.id == offer.id);
+    if (gone && mounted) Navigator.of(context).pop();
+  }
 
-  String _formatDate(DateTime d) => '${d.day} ${_months[d.month - 1]} ${d.year}';
+  String _formatDate(DateTime date) => DateFormat('d MMM yyyy').format(date);
 
   static int? _positive(String text) {
     final n = int.tryParse(text.trim());
@@ -147,194 +191,254 @@ class _OfferFormViewState extends State<OfferFormView> {
     final current = _expiresAt;
     final picked = await showDatePicker(
       context: context,
-      initialDate: (current != null && current.isAfter(now)) ? current : now.add(const Duration(days: 7)),
+      initialDate: (current != null && current.isAfter(now))
+          ? current
+          : now.add(const Duration(days: 7)),
       firstDate: now,
       lastDate: now.add(const Duration(days: 730)),
     );
     if (picked == null) return;
     // The code keeps working until the END of the chosen day.
-    setState(() => _expiresAt = DateTime(picked.year, picked.month, picked.day, 23, 59, 59));
+    setState(
+      () => _expiresAt = DateTime(
+        picked.year,
+        picked.month,
+        picked.day,
+        23,
+        59,
+        59,
+      ),
+    );
   }
 
-  // If the owner picked an end date but left "How long is it valid?" empty, fill it in for them.
+  // If the owner picked an end date but left "How long" empty, fill it in for them.
   String _expiresText() {
-    if (_expires.text.trim().isNotEmpty || !_useCode || _expiresAt == null) return _expires.text;
+    if (_expires.text.trim().isNotEmpty || !_useCode || _expiresAt == null)
+      return _expires.text;
     return 'Ends ${_formatDate(_expiresAt!)}';
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: buildAppBar(title: _isEdit ? 'Edit deal' : 'New deal'),
-      body: SafeArea(
-        child: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+    final offer = widget.offer;
+    return Obx(
+      () => FormPage(
+        title: _isEdit ? 'Edit deal' : 'New deal',
+        formKey: _formKey,
+        onBack: () => Navigator.of(context).pop(),
+        saveLabel: _isEdit ? 'Save changes' : 'Publish deal',
+        saving: _offers.isSaving.value,
+        onSave: _save,
+        children: [
+          _preview(),
+          FormCard(
+            icon: Icons.campaign_outlined,
+            title: 'What customers read',
             children: [
-              TextFormField(
-                controller: _title,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: inputDeco('Deal title', hint: '20% off BBQ platters', icon: Icons.local_offer_outlined),
-                validator: (v) => (v ?? '').trim().isEmpty ? 'Enter a title' : null,
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _description,
-                maxLines: 2,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: inputDeco('Details (optional)', hint: 'Valid on dine-in and delivery'),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _expires,
-                decoration: inputDeco('How long is it valid?', hint: 'Ends Sunday', icon: Icons.timer_outlined),
-              ),
-              const SectionTitle('Colour'),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final entry in const {'primary': 'Orange', 'accent': 'Green', 'warning': 'Gold'}.entries)
-                    ChoiceChip(
-                      label: Text(entry.value),
-                      selected: _tone == entry.key,
-                      onSelected: (_) => setState(() => _tone = entry.key),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Add a discount code'),
-                subtitle: const Text('Customers type the code at checkout'),
-                value: _useCode,
-                activeColor: AppColors.primary,
-                onChanged: (v) => setState(() => _useCode = v),
-              ),
-              if (_useCode) ...[
-                const SizedBox(height: 8),
-                TextFormField(
-                  controller: _code,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: inputDeco('Code', hint: 'SAVE20', icon: Icons.confirmation_number_outlined),
-                  validator: (v) {
-                    final code = (v ?? '').trim().toUpperCase();
-                    if (!RegExp(r'^[A-Z0-9]{3,20}$').hasMatch(code)) {
-                      return 'Use 3 to 20 letters or numbers, no spaces';
-                    }
-                    return null;
-                  },
+              Labeled(
+                'Title',
+                child: TextFormField(
+                  controller: _title,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    hintText: '20% off BBQ platters',
+                  ),
+                  validator: (v) =>
+                      (v ?? '').trim().isEmpty ? 'Enter a title' : null,
                 ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'percent', label: Text('Percent off')),
-                      ButtonSegment(value: 'fixed', label: Text('Rs off')),
-                    ],
-                    selected: {_kind},
-                    showSelectedIcon: false,
-                    onSelectionChanged: (s) => setState(() => _kind = s.first),
+              ),
+              Labeled(
+                'Details',
+                optional: true,
+                child: TextFormField(
+                  controller: _description,
+                  minLines: 2,
+                  maxLines: 4,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    hintText: 'What customers get, and on which dishes',
                   ),
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _value,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                        decoration: inputDeco(_kind == 'percent' ? 'Percent' : 'Amount',
-                            prefixText: _kind == 'percent' ? null : 'Rs '),
-                        validator: (v) {
-                          final n = int.tryParse((v ?? '').trim());
-                          if (n == null || n <= 0) return 'Enter a number';
-                          if (_kind == 'percent' && n > 100) return 'Max 100';
-                          return null;
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _minSpend,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                        decoration: inputDeco('Minimum order', prefixText: 'Rs '),
-                      ),
-                    ),
-                  ],
+              ),
+              Labeled(
+                'How long',
+                optional: true,
+                help: 'Customers see this text next to the deal.',
+                child: TextFormField(
+                  controller: _expires,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(hintText: 'Ends Sunday'),
                 ),
-                if (_kind == 'percent') ...[
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _maxDiscount,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: inputDeco('Maximum discount (optional)', prefixText: 'Rs '),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: _pickExpiry,
-                  child: InputDecorator(
-                    decoration: inputDeco('Code valid until (optional)', icon: Icons.event_outlined),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _expiresAt == null ? 'No end date' : _formatDate(_expiresAt!),
-                            style: TextStyle(color: _expiresAt == null ? AppColors.muted : AppColors.text),
-                          ),
-                        ),
-                        if (_expiresAt != null)
-                          InkWell(
-                            onTap: () => setState(() => _expiresAt = null),
-                            child: const Padding(
-                              padding: EdgeInsets.all(4),
-                              child: Icon(Icons.close, size: 18),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _maxUses,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                        decoration: inputDeco('Total uses (optional)', hint: 'Unlimited'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _maxUsesPerCustomer,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                        decoration: inputDeco('Per customer (optional)', hint: 'Unlimited'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 24),
-              Obx(() => PrimaryButton(
-                    label: _isEdit ? 'Save changes' : 'Publish deal',
-                    loading: _offers.isSaving.value,
-                    onPressed: _save,
-                  )),
+              ),
             ],
+          ),
+          FormCard(
+            icon: Icons.confirmation_number_outlined,
+            title: 'Discount code',
+            detail: 'Optional. Customers type it at checkout.',
+            children: [
+              SwitchRow(
+                title: 'Use a code',
+                detail: 'The discount is taken off by itself',
+                value: _useCode,
+                onChanged: (value) => setState(() => _useCode = value),
+              ),
+              if (_useCode) ..._codeFields(),
+            ],
+          ),
+          if (_useCode)
+            FormCard(
+              icon: Icons.tune_rounded,
+              title: 'Limits',
+              detail: 'All optional.',
+              children: _limitFields(),
+            ),
+          if (offer != null)
+            DeleteButton(label: 'Delete deal', onPressed: () => _delete(offer)),
+        ],
+      ),
+    );
+  }
+
+  /// The deal as it looks with what is filled in so far.
+  Widget _preview() => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Preview', style: AppText.detail),
+        const SizedBox(height: 6),
+        ListenableBuilder(
+          listenable: Listenable.merge([
+            _title, _description, _expires, _code, _value, //
+            _maxDiscount, _minSpend,
+          ]),
+          builder: (context, _) {
+            final title = _title.text.trim();
+            final value = int.tryParse(_value.text.trim()) ?? 0;
+            return DealTicket(
+              offer: OfferModel.fromMap({
+                'id': 'preview',
+                'title': title.isEmpty ? 'Your deal' : title,
+                'description': _description.text.trim(),
+                'expires_in': _expiresText().trim(),
+                'is_active': true,
+              }),
+              coupon: !_useCode || value == 0
+                  ? null
+                  : CouponModel.fromMap({
+                      'code': _code.text.trim().isEmpty
+                          ? 'CODE'
+                          : _code.text.trim().toUpperCase(),
+                      'kind': _kind,
+                      'value': value,
+                      'min_spend': int.tryParse(_minSpend.text.trim()) ?? 0,
+                      'max_discount': _kind == 'percent'
+                          ? _positive(_maxDiscount.text)
+                          : null,
+                    }),
+            );
+          },
+        ),
+      ],
+    ),
+  );
+
+  List<Widget> _codeFields() {
+    final percent = _kind == 'percent';
+    return [
+      const SizedBox(height: 12),
+      Labeled(
+        'Code',
+        child: TextFormField(
+          controller: _code,
+          autocorrect: false,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(hintText: 'SAVE20'),
+          validator: (v) {
+            final code = (v ?? '').trim().toUpperCase();
+            return RegExp(r'^[A-Z0-9]{3,20}$').hasMatch(code)
+                ? null
+                : 'Use 3 to 20 letters or numbers, no spaces';
+          },
+        ),
+      ),
+      Labeled(
+        'Discount',
+        child: Column(
+          children: [
+            SegmentTabs<String>(
+              options: const {'percent': 'Percent', 'fixed': 'Rupees'},
+              selected: _kind,
+              onChanged: (value) => setState(() => _kind = value),
+            ),
+            const SizedBox(height: 10),
+            NumberField(
+              controller: _value,
+              hint: percent ? '20' : '200',
+              prefix: percent ? null : 'Rs',
+              suffix: percent ? '% off' : 'off',
+              validator: (v) {
+                final value = int.tryParse((v ?? '').trim());
+                if (value == null || value <= 0) return 'Enter a number';
+                if (percent && value > 100) return 'At most 100';
+                return null;
+              },
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _limitFields() {
+    final percent = _kind == 'percent';
+    return [
+      FieldPair(
+        Labeled(
+          'Minimum order',
+          child: NumberField(controller: _minSpend, prefix: 'Rs'),
+        ),
+        percent
+            ? Labeled(
+                'Highest discount',
+                child: NumberField(
+                  controller: _maxDiscount,
+                  prefix: 'Rs',
+                  hint: 'No limit',
+                ),
+              )
+            : const SizedBox.shrink(),
+      ),
+      FieldPair(
+        Labeled(
+          'Total uses',
+          child: NumberField(controller: _maxUses, hint: 'No limit'),
+        ),
+        Labeled(
+          'Uses per customer',
+          child: NumberField(controller: _maxUsesPerCustomer, hint: 'No limit'),
+        ),
+      ),
+      Labeled(
+        'Last day',
+        child: TextFormField(
+          key: ValueKey(_expiresAt),
+          readOnly: true,
+          onTap: _pickExpiry,
+          initialValue: _expiresAt == null ? '' : _formatDate(_expiresAt!),
+          decoration: InputDecoration(
+            hintText: 'No end date',
+            suffixIcon: _expiresAt == null
+                ? const Icon(Icons.event_outlined, size: 20)
+                : IconButton(
+                    tooltip: 'Remove the date',
+                    onPressed: () => setState(() => _expiresAt = null),
+                    icon: const Icon(Icons.close_rounded, size: 19),
+                  ),
           ),
         ),
       ),
-    );
+    ];
   }
 }

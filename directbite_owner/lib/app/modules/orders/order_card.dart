@@ -1,350 +1,427 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../controllers/orders_controller.dart';
-import '../../controllers/restaurant_controller.dart';
-import '../../core/app_theme.dart';
+import '../../core/app_colors.dart';
+import '../../core/app_text.dart';
 import '../../core/helpers.dart';
-import '../../core/invoice_service.dart';
 import '../../data/models/order_models.dart';
-import '../../widgets/common_widgets.dart';
+import '../../widgets/app_card.dart';
+import '../../widgets/step_lines.dart';
+import 'order_details_view.dart';
+import '../../widgets/motion.dart';
 
-/// Colours for each order status.
-StatusPill orderStatusPill(String status) {
-  Color fg;
-  Color bg;
-  switch (status) {
-    case OrderStatus.placed:
-      fg = AppColors.primary;
-      bg = AppColors.primarySoft;
-      break;
-    case OrderStatus.delivered:
-      fg = AppColors.success;
-      bg = AppColors.successSoft;
-      break;
-    case OrderStatus.cancelled:
-      fg = AppColors.danger;
-      bg = AppColors.dangerSoft;
-      break;
-    default:
-      fg = AppColors.warning;
-      bg = AppColors.warningSoft;
-  }
-  return StatusPill(text: OrderStatus.label(status), color: fg, background: bg);
+const _flow = [
+  OrderStatus.placed,
+  OrderStatus.confirmed,
+  OrderStatus.preparing,
+  OrderStatus.onTheWay,
+  OrderStatus.delivered,
+];
+
+bool isUnfinished(OrderModel order) =>
+    !OrderStatus.finished.contains(order.status);
+
+/// "4:12 PM" today, "12 Dec, 4:12 PM" before.
+String orderTime(OrderModel order) {
+  final now = DateTime.now(), placed = order.placedAt.toLocal();
+  return DateUtils.isSameDay(now, placed) ? timeOf(placed) : dateTimeOf(placed);
 }
 
-Color orderCardAccent(String status) {
-  switch (status) {
-    case OrderStatus.placed:
-      return Colors.deepOrange;
-    case OrderStatus.confirmed:
-    case OrderStatus.preparing:
-      return AppColors.warning;
-    case OrderStatus.onTheWay:
-      return Colors.blue;
-    case OrderStatus.delivered:
-      return AppColors.success;
-    case OrderStatus.cancelled:
-      return AppColors.danger;
-    default:
-      return AppColors.border;
-  }
-}
+void _open(OrderModel order) =>
+    Get.to<void>(() => OrderDetailsView(order: order));
 
-Color orderCardBackground(String status) =>
-    Color.alphaBlend(orderCardAccent(status).withAlpha(14), AppColors.surface);
-
-/// Full order card with action buttons (Orders tab).
+/// An order that still needs work: what to cook, and the next step.
+/// The prices and the phone number are on its own page.
 class OrderCard extends StatelessWidget {
   const OrderCard({super.key, required this.order});
 
   final OrderModel order;
 
-  Future<void> _cancel(OrdersController controller) async {
-    final ok = await confirmDialog(
-      'Cancel this order?',
-      'The customer will see the order as cancelled.',
-      confirmLabel: 'Cancel order',
-    );
-    if (ok) controller.changeStatus(order, OrderStatus.cancelled);
-  }
-
-  Future<void> _invoice() async {
-    final restaurant = Get.find<RestaurantController>().restaurant.value;
-    final name = restaurant?.name ?? 'Restaurant';
-    final kind = order.status == OrderStatus.placed
-        ? 'Customer Invoice'
-        : 'Order Invoice';
-    try {
-      await InvoiceService.generate(
-        order: order,
-        restaurantName: name,
-        kind: kind,
-      );
-    } catch (e) {
-      showError(e);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final controller = Get.find<OrdersController>();
-    final next = OrderStatus.next(order.status);
-    final name = order.customerName;
-    final phone = order.customerPhone;
-    final accent = orderCardAccent(order.status);
-
-    return AppCard(
-      margin: const EdgeInsets.only(bottom: 12),
-      backgroundColor: orderCardBackground(order.status),
-      borderColor: accent.withAlpha(100),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '#${order.reference}',
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      dateTimeOf(order.placedAt),
-                      style: const TextStyle(
-                        color: AppColors.muted,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    money(order.total),
-                    style: TextStyle(
-                      color: accent,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  orderStatusPill(order.status),
-                ],
-              ),
-            ],
-          ),
-          const Divider(height: 22),
-          for (final item in order.items)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${item.quantity} × ${item.name}',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                      Text(
-                        money(item.lineTotal),
-                        style: const TextStyle(color: AppColors.muted),
-                      ),
-                    ],
-                  ),
-                  if (item.modifiers.isNotEmpty)
-                    Text(
-                      item.modifiers.join(', '),
-                      style: const TextStyle(
-                        color: AppColors.muted,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  if (item.instructions.isNotEmpty)
-                    Text(
-                      'Note: ${item.instructions}',
-                      style: const TextStyle(
-                        color: AppColors.muted,
-                        fontSize: 12.5,
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          if (order.items.isEmpty)
-            const Text(
-              'Loading dishes…',
-              style: TextStyle(color: AppColors.muted),
-            ),
-          const Divider(height: 22),
-          if ((name != null && name.isNotEmpty) ||
-              (phone != null && phone.isNotEmpty))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.person_outline,
-                    size: 18,
-                    color: AppColors.muted,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      [
-                        if (name != null && name.isNotEmpty) name,
-                        if (phone != null && phone.isNotEmpty) phone,
-                      ].join(' · '),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(
-                Icons.place_outlined,
-                size: 18,
-                color: AppColors.muted,
-              ),
-              const SizedBox(width: 6),
-              Expanded(child: Text(order.deliveryAddress)),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              const Icon(
-                Icons.payments_outlined,
-                size: 18,
-                color: AppColors.muted,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  order.couponCode == null
-                      ? order.paymentMethod
-                      : '${order.paymentMethod} · code ${order.couponCode}',
-                ),
-              ),
-            ],
-          ),
-          if (order.status == OrderStatus.placed ||
-              order.status == OrderStatus.delivered) ...[
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _invoice,
-                icon: const Icon(Icons.receipt_long_outlined, size: 18),
-                label: Text(
-                  order.status == OrderStatus.placed
-                      ? 'Customer invoice'
-                      : 'Generate invoice',
-                ),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(44),
-                ),
-              ),
-            ),
-          ],
-          if (next != null || OrderStatus.canCancel(order.status)) ...[
-            const SizedBox(height: 10),
+    final customer = order.customerName?.trim() ?? '';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: AppCard(
+        radius: 16,
+        onTap: () => _open(order),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (OrderStatus.canCancel(order.status))
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => _cancel(controller),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.danger,
-                        minimumSize: const Size.fromHeight(46),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                      ),
-                      child: const Text('Cancel'),
-                    ),
+                Expanded(
+                  child: Text(
+                    customer.isEmpty ? '#${order.reference}' : customer,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
-                if (next != null && OrderStatus.canCancel(order.status))
-                  const SizedBox(width: 10),
-                if (next != null)
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton(
-                      onPressed: () => controller.changeStatus(order, next),
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(52),
-                      ),
-                      child: Text(OrderStatus.nextLabel(order.status)),
-                    ),
-                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  money(order.total),
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
               ],
             ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    [
+                      if (customer.isNotEmpty) '#${order.reference}',
+                      plural(order.itemCount, 'item'),
+                      if (order.paymentMethod.isNotEmpty) order.paymentMethod,
+                    ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.detail,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                OrderAge(order: order),
+              ],
+            ),
+            if (order.status != OrderStatus.placed) ...[
+              const SizedBox(height: 12),
+              OrderProgress(status: order.status),
+            ],
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 14),
+              child: Divider(),
+            ),
+            OrderItems(order: order),
+            if (order.deliveryAddress.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 34,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Icon(
+                        Icons.location_on_outlined,
+                        size: 18,
+                        color: AppColors.mutedForeground,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(order.deliveryAddress, style: AppText.detail),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 14),
+            OrderActions(order: order),
           ],
-        ],
+        ),
       ),
     );
   }
 }
 
-/// Small one-line version (dashboard "Recent orders").
-class OrderSummaryTile extends StatelessWidget {
-  const OrderSummaryTile({super.key, required this.order});
+/// How long ago an order came in. A new one turns red when it waits too long.
+class OrderAge extends StatefulWidget {
+  const OrderAge({super.key, required this.order});
 
   final OrderModel order;
 
   @override
+  State<OrderAge> createState() => _OrderAgeState();
+}
+
+class _OrderAgeState extends State<OrderAge> {
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => setState(() {}),
+    );
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return AppCard(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      backgroundColor: orderCardBackground(order.status),
-      borderColor: orderCardAccent(order.status).withAlpha(100),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '#${order.reference}',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${timeOf(order.placedAt)} · ${order.itemCount} items',
-                  style: const TextStyle(color: AppColors.muted, fontSize: 13),
-                ),
-              ],
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                money(order.total),
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 4),
-              orderStatusPill(order.status),
-            ],
-          ),
-        ],
+    final minutes = DateTime.now().difference(widget.order.placedAt).inMinutes;
+    final late = widget.order.status == OrderStatus.placed && minutes >= 5;
+    return Text(
+      minutes < 1
+          ? 'Just now'
+          : minutes < 60
+          ? '$minutes min ago'
+          : orderTime(widget.order),
+      style: AppText.detail.copyWith(
+        color: late ? AppColors.destructive : AppColors.foreground,
+        fontWeight: FontWeight.w700,
       ),
     );
   }
 }
+
+/// A finished order, as one line in a list.
+class OrderRow extends StatelessWidget {
+  const OrderRow({
+    super.key,
+    required this.order,
+    this.divider = false,
+    this.timeOnly = false,
+  });
+
+  final OrderModel order;
+  final bool divider;
+
+  /// Below a heading that already names the day.
+  final bool timeOnly;
+
+  @override
+  Widget build(BuildContext context) {
+    final customer = order.customerName?.trim() ?? '';
+    final cancelled = order.status == OrderStatus.cancelled;
+    return Column(
+      children: [
+        if (divider) const Divider(indent: 16, endIndent: 16),
+        InkWell(
+          onTap: () => _open(order),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        customer.isEmpty ? '#${order.reference}' : customer,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.name,
+                      ),
+                      Text.rich(
+                        TextSpan(
+                          text:
+                              '${timeOnly ? timeOf(order.placedAt) : orderTime(order)}'
+                              ' · ${plural(order.itemCount, 'item')}',
+                          children: [
+                            if (order.status != OrderStatus.delivered)
+                              TextSpan(
+                                text: ' · ${OrderStatus.label(order.status)}',
+                                style: cancelled
+                                    ? TextStyle(color: AppColors.destructive)
+                                    : null,
+                              ),
+                          ],
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.detail,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  money(order.total),
+                  style: cancelled
+                      ? AppText.name.copyWith(
+                          color: AppColors.mutedForeground,
+                          decoration: TextDecoration.lineThrough,
+                        )
+                      : AppText.name,
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 22,
+                  color: AppColors.mutedForeground,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class OrderProgress extends StatelessWidget {
+  const OrderProgress({super.key, required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        OrderSteps(status: status, color: AppColors.success),
+        const SizedBox(height: 6),
+        LiveText(
+          OrderStatus.label(status),
+          style: AppText.detail.copyWith(
+            color: AppColors.success,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class OrderSteps extends StatelessWidget {
+  const OrderSteps({super.key, required this.status, required this.color});
+
+  final String status;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) =>
+      StepLines(count: _flow.length, done: _flow.indexOf(status), color: color);
+}
+
+/// The dishes, with everything the kitchen has to know.
+class OrderItems extends StatelessWidget {
+  const OrderItems({super.key, required this.order, this.showPrices = false});
+
+  final OrderModel order;
+  final bool showPrices;
+
+  @override
+  Widget build(BuildContext context) {
+    if (order.items.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text('Loading dishes…', style: AppText.detail),
+      );
+    }
+    return Column(
+      children: [
+        for (final item in order.items)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 34,
+                  child: Text(
+                    '${item.quantity} ×',
+                    style: AppText.name.copyWith(color: AppColors.primary),
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(item.name, style: AppText.name),
+                      if (item.modifiers.isNotEmpty)
+                        Text(item.modifiers.join(', '), style: AppText.detail),
+                      if (item.instructions.isNotEmpty)
+                        Text(
+                          'Note: ${item.instructions}',
+                          style: AppText.detail.copyWith(
+                            color: AppColors.warningText,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (showPrices) ...[
+                  const SizedBox(width: 12),
+                  Text(money(item.lineTotal), style: AppText.name),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// The next step for an order, and "Reject" while it is still new.
+class OrderActions extends StatefulWidget {
+  const OrderActions({super.key, required this.order});
+
+  final OrderModel order;
+
+  @override
+  State<OrderActions> createState() => _OrderActionsState();
+}
+
+class _OrderActionsState extends State<OrderActions> {
+  bool _busy = false;
+
+  Future<void> _change(String status) async {
+    if (_busy) return; // a second tap would skip a step
+    setState(() => _busy = true);
+    await Get.find<OrdersController>().changeStatus(widget.order, status);
+    // Until the new status is on screen, a tap would repeat the old step.
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final order = widget.order;
+    final next = OrderStatus.next(order.status);
+    if (next == null) return const SizedBox.shrink();
+    return Row(
+      children: [
+        if (order.status == OrderStatus.placed) ...[
+          Expanded(
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.destructive,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      if (await confirmCancel()) {
+                        await _change(OrderStatus.cancelled);
+                      }
+                    },
+              child: const FittedBox(child: Text('Reject')),
+            ),
+          ),
+          const SizedBox(width: 10),
+        ],
+        Expanded(
+          flex: 2,
+          child: FilledButton(
+            style: const ButtonStyle(
+              minimumSize: WidgetStatePropertyAll(Size(0, 48)),
+            ),
+            onPressed: _busy ? null : () => _change(next),
+            child: LiveText(
+              OrderStatus.nextLabel(order.status),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+Future<bool> confirmCancel() => confirmDialog(
+  'Cancel this order?',
+  'The customer will see the order as cancelled.',
+  confirmLabel: 'Cancel order',
+  cancelLabel: 'Keep order',
+);
