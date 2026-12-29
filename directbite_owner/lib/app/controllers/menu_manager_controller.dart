@@ -139,6 +139,7 @@ class MenuManagerController extends GetxController {
     required String categoryId,
     required String stock,
     required bool popular,
+    required bool vegetarian,
     required List<MenuOptionModel> sizes,
     required List<MenuOptionModel> addOns,
   }) async {
@@ -154,6 +155,10 @@ class MenuManagerController extends GetxController {
         'alt': name.trim(),
         'stock': stock,
         'popular': popular,
+        'dietary': MenuItemModel.withVegetarian(
+          existing?.dietary ?? const [],
+          vegetarian,
+        ),
         'sizes': sizes.map((option) => option.toMap()).toList(),
         'add_ons': addOns.map((option) => option.toMap()).toList(),
       };

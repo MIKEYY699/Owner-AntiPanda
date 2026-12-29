@@ -32,6 +32,7 @@ class _MenuItemFormViewState extends State<MenuItemFormView> {
   String _categoryId = '';
   String _stock = 'in';
   bool _popular = false;
+  bool _vegetarian = false;
   bool _isUploadingPhoto = false;
 
   bool get _isEdit => widget.item != null;
@@ -49,6 +50,7 @@ class _MenuItemFormViewState extends State<MenuItemFormView> {
       _categoryId = item.categoryId;
       _stock = item.stock;
       _popular = item.popular;
+      _vegetarian = item.isVegetarian;
       _sizes.addAll(item.sizes.map(_OptionFields.fromOption));
       _addOns.addAll(item.addOns.map(_OptionFields.fromOption));
     } else if (_menu.selectedCategoryId.value.isNotEmpty) {
@@ -84,6 +86,7 @@ class _MenuItemFormViewState extends State<MenuItemFormView> {
     setState(() {
       _stock = 'in';
       _popular = false;
+      _vegetarian = false;
       // keep the selected category so adding multiple dishes is faster
       if (_categoryId.isEmpty && _menu.categories.isNotEmpty) {
         _categoryId = _menu.selectedCategoryId.value.isNotEmpty
@@ -106,6 +109,7 @@ class _MenuItemFormViewState extends State<MenuItemFormView> {
       categoryId: _categoryId,
       stock: _stock,
       popular: _popular,
+      vegetarian: _vegetarian,
       sizes: _toOptions(_sizes),
       addOns: _toOptions(_addOns),
     );
@@ -346,6 +350,16 @@ class _MenuItemFormViewState extends State<MenuItemFormView> {
                 value: _popular,
                 activeColor: AppColors.primary,
                 onChanged: (v) => setState(() => _popular = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Vegetarian'),
+                subtitle: const Text(
+                  'Customers can filter the menu to vegetarian dishes',
+                ),
+                value: _vegetarian,
+                activeColor: AppColors.primary,
+                onChanged: (v) => setState(() => _vegetarian = v),
               ),
               _optionEditor('Sizes', _sizes),
               _optionEditor('Add-ons', _addOns),

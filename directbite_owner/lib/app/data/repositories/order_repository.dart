@@ -26,14 +26,23 @@ class OrderRepository {
     return row == null ? null : OrderModel.fromMap(row);
   }
 
-  Future<void> updateStatus(String orderId, String status) async {
+  /// Changes the status only if the order is still in [from]; the customer or
+  /// DirectBite may have cancelled it in the meantime.
+  Future<void> updateStatus(
+    String orderId,
+    String status, {
+    required String from,
+  }) async {
     final rows = await _db
         .from('orders')
         .update({'status': status})
         .eq('id', orderId)
+        .eq('status', from)
         .select('id');
     if (rows.isEmpty) {
-      throw Exception('This order could not be updated.');
+      throw Exception(
+        'This order has already changed, for example because the customer cancelled it. The list has been refreshed.',
+      );
     }
   }
 

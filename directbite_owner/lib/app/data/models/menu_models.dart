@@ -37,6 +37,7 @@ class MenuItemModel {
     required this.sortOrder,
     this.sizes = const [],
     this.addOns = const [],
+    this.dietary = const [],
   });
 
   final String id;
@@ -52,9 +53,22 @@ class MenuItemModel {
   final int sortOrder;
   final List<MenuOptionModel> sizes;
   final List<MenuOptionModel> addOns;
+  final List<String> dietary; // e.g. Vegetarian, Halal
 
   bool get hasDiscount => promoPrice != null && promoPrice! < price;
   bool get soldOut => stock == 'out';
+  bool get isVegetarian => dietary.any(_isVegetarianTag);
+
+  static bool _isVegetarianTag(String tag) =>
+      const {'vegetarian', 'vegan'}.contains(tag.toLowerCase());
+
+  /// [tags] with the vegetarian mark switched on or off. Other tags are kept.
+  static List<String> withVegetarian(List<String> tags, bool vegetarian) {
+    if (!vegetarian) {
+      return tags.where((tag) => !_isVegetarianTag(tag)).toList();
+    }
+    return tags.any(_isVegetarianTag) ? tags : [...tags, 'Vegetarian'];
+  }
 
   factory MenuItemModel.fromMap(Map<String, dynamic> m) => MenuItemModel(
     id: m['id'] as String,
@@ -70,6 +84,9 @@ class MenuItemModel {
     sortOrder: asInt(m['sort_order']),
     sizes: _parseOptions(m['sizes']),
     addOns: _parseOptions(m['add_ons']),
+    dietary: ((m['dietary'] as List?) ?? const [])
+        .map((tag) => tag.toString())
+        .toList(),
   );
 
   static List<MenuOptionModel> _parseOptions(dynamic value) {

@@ -84,6 +84,7 @@ class OffersController extends GetxController {
     DiscountInput? discount,
   }) async {
     isSaving.value = true;
+    String? addedCode; // a code created now, removed again if the deal fails
     try {
       final oldCode = existing?.code;
 
@@ -113,6 +114,7 @@ class OffersController extends GetxController {
             'code': discount.code,
             'restaurant_id': _rid,
           });
+          addedCode = discount.code;
         }
       }
 
@@ -134,13 +136,29 @@ class OffersController extends GetxController {
         await _repo.updateOffer(existing.id, offerData);
       }
 
+      addedCode = null; // the deal is saved, so its code must stay
+
       if (oldCode != null && oldCode != discount?.code) {
-        await _repo.deleteCoupon(oldCode);
+        try {
+          await _repo.deleteCoupon(oldCode);
+        } catch (_) {
+          showError(
+            'The deal was saved, but the old code $oldCode could not be removed.',
+          );
+        }
       }
 
       await load(silent: true);
       return true;
     } catch (e) {
+      final unusedCode = addedCode;
+      if (unusedCode != null) {
+        try {
+          await _repo.deleteCoupon(unusedCode);
+        } catch (_) {
+          // Still offline: the original error below is the useful one.
+        }
+      }
       showError(e);
       return false;
     } finally {

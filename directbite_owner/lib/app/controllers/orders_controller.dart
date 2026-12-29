@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -25,6 +26,7 @@ class OrdersController extends GetxController {
 
   RealtimeChannel? _channel;
   Timer? _debounce;
+  AppLifecycleListener? _lifecycle;
   Timer? _iosRingtoneRepeat;
   bool _isRinging = false;
 
@@ -35,11 +37,14 @@ class OrdersController extends GetxController {
     super.onReady();
     load();
     _listen();
+    // Live updates pause while the app is in the background, so catch up on return.
+    _lifecycle = AppLifecycleListener(onResume: () => load(silent: true));
   }
 
   @override
   void onClose() {
     _debounce?.cancel();
+    _lifecycle?.dispose();
     _iosRingtoneRepeat?.cancel();
     if (_isRinging) {
       _isRinging = false;
@@ -108,12 +113,13 @@ class OrdersController extends GetxController {
 
   Future<void> changeStatus(OrderModel order, String status) async {
     try {
-      await _repo.updateStatus(order.id, status);
+      await _repo.updateStatus(order.id, status, from: order.status);
       final i = orders.indexWhere((o) => o.id == order.id);
       if (i != -1) orders[i] = orders[i].copyWith(status: status);
       await _syncOrderRingtone();
     } catch (e) {
       showError(e);
+      await load(silent: true);
     }
   }
 

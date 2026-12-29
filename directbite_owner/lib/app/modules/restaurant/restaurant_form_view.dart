@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../controllers/auth_controller.dart';
+import '../../controllers/menu_manager_controller.dart';
 import '../../controllers/restaurant_controller.dart';
 import '../../core/app_theme.dart';
 import '../../core/helpers.dart';
@@ -40,6 +42,7 @@ class _RestaurantFormViewState extends State<RestaurantFormView> {
   final _offer = TextEditingController();
   final List<String> _cuisines = [];
   int _tier = 2;
+  bool _isUploadingPhoto = false;
 
   @override
   void initState() {
@@ -78,6 +81,28 @@ class _RestaurantFormViewState extends State<RestaurantFormView> {
       initialTime: const TimeOfDay(hour: 11, minute: 0),
     );
     if (picked != null) setState(() => controller.text = formatTimeOfDay(picked));
+  }
+
+  Future<void> _uploadPhoto() async {
+    try {
+      final selected = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        imageQuality: 85,
+      );
+      if (selected == null || !mounted) return;
+      setState(() => _isUploadingPhoto = true);
+      final url = await Get.find<MenuManagerController>().uploadImage(
+        fileName: selected.name,
+        bytes: await selected.readAsBytes(),
+        contentType: selected.mimeType,
+      );
+      if (url != null && mounted) setState(() => _image.text = url);
+    } catch (e) {
+      showError(e);
+    } finally {
+      if (mounted) setState(() => _isUploadingPhoto = false);
+    }
   }
 
   String? _number(String? v) => int.tryParse((v ?? '').trim()) == null ? 'Enter a number' : null;
@@ -271,6 +296,27 @@ class _RestaurantFormViewState extends State<RestaurantFormView> {
                     hint: 'https://...', icon: Icons.image_outlined),
                 onChanged: (_) => setState(() {}),
               ),
+              const SizedBox(height: 8),
+              // Photos are stored per restaurant, so it has to exist first.
+              if (widget.isNew)
+                const Text(
+                  'You can upload a photo from your phone after creating the restaurant, in Settings.',
+                  style: TextStyle(color: AppColors.muted, fontSize: 13),
+                )
+              else
+                OutlinedButton.icon(
+                  onPressed: _isUploadingPhoto ? null : _uploadPhoto,
+                  icon: _isUploadingPhoto
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.add_photo_alternate_outlined),
+                  label: Text(
+                    _isUploadingPhoto ? 'Uploading photo...' : 'Upload from phone',
+                  ),
+                ),
               if (_image.text.trim().isNotEmpty) ...[
                 const SizedBox(height: 10),
                 NetImage(url: _image.text.trim(), width: double.infinity, height: 160, radius: 14),
@@ -284,7 +330,7 @@ class _RestaurantFormViewState extends State<RestaurantFormView> {
               const SizedBox(height: 24),
               Obx(() => PrimaryButton(
                     label: widget.isNew ? 'Create restaurant' : 'Save changes',
-                    loading: _rc.isSaving.value,
+                    loading: _rc.isSaving.value || _isUploadingPhoto,
                     onPressed: _save,
                   )),
             ],

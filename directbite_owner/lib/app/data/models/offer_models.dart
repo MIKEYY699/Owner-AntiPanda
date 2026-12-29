@@ -11,6 +11,7 @@ class OfferModel {
     required this.expiresIn,
     required this.tone,
     required this.sortOrder,
+    this.isActive = true,
   });
 
   final String id;
@@ -22,6 +23,7 @@ class OfferModel {
   final String expiresIn;
   final String tone; // primary | accent | warning
   final int sortOrder;
+  final bool isActive; // false when DirectBite has hidden it from customers
 
   factory OfferModel.fromMap(Map<String, dynamic> m) => OfferModel(
         id: m['id'] as String,
@@ -33,6 +35,7 @@ class OfferModel {
         expiresIn: (m['expires_in'] as String?) ?? '',
         tone: (m['tone'] as String?) ?? 'primary',
         sortOrder: asInt(m['sort_order']),
+        isActive: (m['is_active'] as bool?) ?? true,
       );
 }
 

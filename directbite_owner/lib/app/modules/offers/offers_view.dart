@@ -109,6 +109,12 @@ class _OfferCard extends StatelessWidget {
                   spacing: 8,
                   runSpacing: 6,
                   children: [
+                    if (!offer.isActive)
+                      const StatusPill(
+                        text: 'Hidden from customers by DirectBite',
+                        color: AppColors.danger,
+                        background: AppColors.dangerSoft,
+                      ),
                     if (offer.code != null)
                       StatusPill(text: 'Code ${offer.code}', color: color, background: color.withAlpha(30)),
                     if (coupon != null)
