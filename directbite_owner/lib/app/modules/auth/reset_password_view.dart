@@ -55,8 +55,8 @@ class _ResetPasswordViewState extends State<ResetPasswordView> {
                       obscureText: true,
                       autofillHints: const [AutofillHints.newPassword],
                       decoration: inputDeco('New password'),
-                      validator: (value) => (value ?? '').length < 6
-                          ? 'Use at least 6 characters'
+                      validator: (value) => (value ?? '').length < 8
+                          ? 'Use at least 8 characters'
                           : null,
                     ),
                     const SizedBox(height: 14),

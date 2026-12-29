@@ -127,8 +127,8 @@ class _LoginViewState extends State<LoginView> {
                               ),
                             ),
                           ),
-                      validator: (v) => (v ?? '').length < 6
-                          ? 'Use at least 6 characters'
+                      validator: (v) => (v ?? '').length < (_signUp ? 8 : 6)
+                          ? 'Use at least ${_signUp ? 8 : 6} characters'
                           : null,
                       onFieldSubmitted: (_) => _submit(),
                     ),
