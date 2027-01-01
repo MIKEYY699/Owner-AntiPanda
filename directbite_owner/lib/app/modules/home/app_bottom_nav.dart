@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
@@ -49,37 +47,28 @@ class AppBottomNav extends StatelessWidget {
                 ),
               ],
             ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.card.withValues(alpha: 0.95),
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(
-                      color: AppColors.border.withValues(alpha: 0.9),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      for (final (index, (icon, activeIcon, label))
-                          in _tabs.indexed)
-                        _NavItem(
-                          icon: icon,
-                          activeIcon: activeIcon,
-                          label: label,
-                          selected: currentIndex == index,
-                          badgeCount: label == 'Orders' ? newOrders : 0,
-                          onTap: () => onTap(index),
-                        ),
-                    ],
-                  ),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppColors.card,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: AppColors.border.withValues(alpha: 0.9),
                 ),
+              ),
+              child: Row(
+                children: [
+                  for (final (index, (icon, activeIcon, label))
+                      in _tabs.indexed)
+                    _NavItem(
+                      icon: icon,
+                      activeIcon: activeIcon,
+                      label: label,
+                      selected: currentIndex == index,
+                      badgeCount: label == 'Orders' ? newOrders : 0,
+                      onTap: () => onTap(index),
+                    ),
+                ],
               ),
             ),
           ),

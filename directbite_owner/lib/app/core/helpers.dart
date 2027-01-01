@@ -36,6 +36,10 @@ String friendlyError(Object e) {
       return 'The map is not set up in the database yet. '
           'Run service_area.sql in Supabase first.';
     }
+    if (e.code == 'PGRST204' && e.message.contains('tax_percent')) {
+      return 'GST is not set up in the database yet. '
+          'Run restaurant_gst.sql in Supabase first.';
+    }
     return e.message;
   }
   final text = e.toString();
@@ -54,14 +58,34 @@ void showError(Object e) =>
     _show(friendlyError(e), AppColors.destructive, Icons.error_rounded);
 
 /// [bottom] keeps the message clear of buttons at the bottom of the page.
-void showSuccess(String message, {double bottom = 96}) =>
-    _show(message, AppColors.success, Icons.check_circle_rounded, bottom);
+void showSuccess(String message, {double bottom = 96}) => _show(
+  message,
+  AppColors.success,
+  Icons.check_circle_rounded,
+  bottom: bottom,
+);
 
 void showInfo(String message) =>
     _show(message, AppColors.accent, Icons.info_rounded);
 
+/// A notification that came in while the app is open.
+void showNews(String title, String message, {VoidCallback? onTap}) => _show(
+  message,
+  AppColors.accent,
+  Icons.notifications_rounded,
+  title: title,
+  onTap: onTap,
+);
+
 /// The same small dark message as in the customer app.
-void _show(String message, Color accent, IconData icon, [double bottom = 96]) {
+void _show(
+  String message,
+  Color accent,
+  IconData icon, {
+  double bottom = 96,
+  String? title,
+  VoidCallback? onTap,
+}) {
   if (Get.isSnackbarOpen) Get.closeCurrentSnackbar();
   Get.showSnackbar(
     GetSnackBar(
@@ -71,7 +95,7 @@ void _show(String message, Color accent, IconData icon, [double bottom = 96]) {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              message,
+              title == null ? message : '$title\n$message',
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 13,
@@ -80,13 +104,30 @@ void _show(String message, Color accent, IconData icon, [double bottom = 96]) {
               ),
             ),
           ),
+          if (onTap != null) ...[
+            const SizedBox(width: 12),
+            const Text(
+              'View',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
         ],
       ),
       backgroundColor: AppColors.inverse,
       margin: EdgeInsets.fromLTRB(16, 0, 16, bottom),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       borderRadius: 16,
-      duration: const Duration(milliseconds: 2800),
+      duration: Duration(milliseconds: onTap == null ? 2800 : 5000),
+      onTap: onTap == null
+          ? null
+          : (_) {
+              Get.closeCurrentSnackbar();
+              onTap();
+            },
       snackPosition: SnackPosition.BOTTOM,
       // Swiping it away would need an invisible area around it that also
       // blocks the tab bar below. It leaves by itself soon enough.

@@ -27,6 +27,7 @@ class RestaurantModel {
     this.platformStatus = 'active',
     this.statusReason,
     this.place,
+    this.taxPercent = 16,
   });
 
   final String id;
@@ -56,6 +57,9 @@ class RestaurantModel {
   /// Where it is on the map. Older restaurants may have none.
   final LatLng? place;
 
+  /// GST added to each order, in whole percent.
+  final int taxPercent;
+
   factory RestaurantModel.fromMap(Map<String, dynamic> m) => RestaurantModel(
     id: m['id'] as String,
     ownerId: m['owner_id'] as String?,
@@ -80,5 +84,6 @@ class RestaurantModel {
     platformStatus: (m['platform_status'] as String?) ?? 'active',
     statusReason: m['status_reason'] as String?,
     place: asPlace(m['lat'], m['lng']),
+    taxPercent: asInt(m['tax_percent'], 16),
   );
 }

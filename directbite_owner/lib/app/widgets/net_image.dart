@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_colors.dart';
+import '../core/photo_size.dart';
 import 'motion.dart';
 
 /// Picture from the internet, with a calm stand-in while it loads or fails.
@@ -22,6 +23,7 @@ class NetImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pixels = PhotoSize.widthFor(context, width: width, height: height);
     final standIn = Container(
       color: AppColors.secondary,
       alignment: Alignment.center,
@@ -35,7 +37,8 @@ class NetImage extends StatelessWidget {
         child: url.isEmpty
             ? standIn
             : Image.network(
-                url,
+                PhotoSize.url(url, pixels),
+                cacheWidth: pixels,
                 fit: BoxFit.cover,
                 frameBuilder: (context, child, frame, atOnce) => atOnce
                     ? child

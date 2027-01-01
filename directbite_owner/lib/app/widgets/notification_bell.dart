@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -22,6 +23,13 @@ class NotificationService extends GetxService {
   StreamSubscription<List<Map<String, dynamic>>>? _rows;
   String? _userId;
 
+  /// Notifications already seen by this app. Null until the first ones load.
+  Set<Object?>? _known;
+  DateTime? _openedAt;
+
+  /// A tapped alert that waits until the restaurant has loaded.
+  Map<String, dynamic>? _waiting;
+
   int get unread => items.where((n) => n['is_read'] != true).length;
 
   @override
@@ -40,6 +48,8 @@ class NotificationService extends GetxService {
     _userId = userId;
     _rows?.cancel();
     items.clear();
+    _known = null;
+    _waiting = null;
     if (userId == null) return;
     _rows = Supabase.instance.client
         .from('notifications')
@@ -47,10 +57,99 @@ class NotificationService extends GetxService {
         .eq('user_id', userId)
         .order('created_at', ascending: false)
         .limit(30)
-        .listen(
-          (rows) => items.assignAll(rows),
-          onError: (e) => debugPrint('Notifications error: $e'),
-        );
+        .listen(receive, onError: (e) => debugPrint('Notifications error: $e'));
+  }
+
+  /// The latest rows. Anything that was not there before is shown on screen:
+  /// phones do not show an alert for the app that is open.
+  void receive(List<Map<String, dynamic>> rows) {
+    final known = _known;
+    _known = {...?known, for (final row in rows) row['id']};
+    items.assignAll(rows);
+    if (known == null) return; // the first load is not news
+    final fresh = rows
+        .where((n) => n['is_read'] != true && !known.contains(n['id']))
+        .firstOrNull;
+    if (fresh != null) _announce(fresh);
+  }
+
+  void _announce(Map<String, dynamic> notification) {
+    if (_isNewOrder(notification)) return;
+    // Its alert was just tapped, so it has been seen.
+    final opened = _openedAt;
+    if (opened != null &&
+        DateTime.now().difference(opened) < const Duration(seconds: 10)) {
+      return;
+    }
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return;
+    HapticFeedback.vibrate();
+    showNews(
+      notification['title'] as String? ?? 'DirectBite',
+      notification['message'] as String? ?? '',
+      onTap: () => _open(notification),
+    );
+  }
+
+  /// A new order already rings and has its own message.
+  bool _isNewOrder(Map<String, dynamic> notification) {
+    final id = orderIdOf(notification);
+    if (id == null || !Get.isRegistered<OrdersController>()) return false;
+    final order = Get.find<OrdersController>().orders.firstWhereOrNull(
+      (order) => order.id == id,
+    );
+    if (order == null) return true;
+    final sent = DateTime.tryParse('${notification['created_at']}');
+    return sent != null &&
+        sent.difference(order.placedAt).abs() < const Duration(seconds: 10);
+  }
+
+  /// An alert outside the app was tapped.
+  void openFromPhone(Map<String, dynamic> payload) {
+    _openedAt = DateTime.now();
+    _waiting = payload;
+    openWaiting();
+  }
+
+  /// Home calls this too, for an alert that started the app.
+  void openWaiting() {
+    final payload = _waiting;
+    if (payload == null || !Get.isRegistered<OrdersController>()) return;
+    _waiting = null;
+    _open(payload);
+  }
+
+  void _open(Map<String, dynamic> notification) {
+    final id = orderIdOf(notification);
+    if (id != null) {
+      openOrder(id);
+    } else {
+      showSheet(const _NotificationsSheet()); // news without an order
+    }
+  }
+
+  Future<void> openOrder(String id) async {
+    try {
+      final order = await Get.find<OrdersController>().findOrFetchOrder(id);
+      if (order == null) throw Exception('This order could not be found.');
+      Get.to(() => OrderDetailsView(order: order));
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  static String? orderIdOf(Map<String, dynamic> notification) {
+    final directId = notification['order_id'];
+    if (directId is String && directId.isNotEmpty) return directId;
+
+    for (final key in ['data', 'payload', 'metadata']) {
+      final value = notification[key];
+      if (value is Map) {
+        final id = value['order_id'] ?? value['orderId'];
+        if (id is String && id.isNotEmpty) return id;
+      }
+    }
+    return null;
   }
 
   Future<void> markAllRead() async {
@@ -131,7 +230,14 @@ class _NotificationsSheet extends StatelessWidget {
             for (final (index, n) in items.indexed) ...[
               if (index > 0) const Divider(indent: 70, endIndent: 20),
               InkWell(
-                onTap: () => _openOrder(context, n),
+                // News without an order has nothing more to open.
+                onTap: switch (NotificationService.orderIdOf(n)) {
+                  null => null,
+                  final id => () {
+                    Navigator.of(context).pop();
+                    service.openOrder(id);
+                  },
+                },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 20,
@@ -141,7 +247,7 @@ class _NotificationsSheet extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       IconTile(
-                        _orderId(n) == null
+                        NotificationService.orderIdOf(n) == null
                             ? Icons.campaign_outlined
                             : Icons.receipt_long_outlined,
                       ),
@@ -169,44 +275,5 @@ class _NotificationsSheet extends StatelessWidget {
         );
       }),
     );
-  }
-
-  Future<void> _openOrder(
-    BuildContext context,
-    Map<String, dynamic> notification,
-  ) async {
-    final orderId = _orderId(notification);
-    Navigator.of(context).pop();
-    if (orderId == null) {
-      showError(Exception('This notification is not linked to an order.'));
-      return;
-    }
-
-    try {
-      final order = await Get.find<OrdersController>().findOrFetchOrder(
-        orderId,
-      );
-      if (order == null) {
-        showError(Exception('This order could not be found.'));
-        return;
-      }
-      Get.to(() => OrderDetailsView(order: order));
-    } catch (e) {
-      showError(e);
-    }
-  }
-
-  String? _orderId(Map<String, dynamic> notification) {
-    final directId = notification['order_id'];
-    if (directId is String && directId.isNotEmpty) return directId;
-
-    for (final key in ['data', 'payload', 'metadata']) {
-      final value = notification[key];
-      if (value is Map) {
-        final id = value['order_id'] ?? value['orderId'];
-        if (id is String && id.isNotEmpty) return id;
-      }
-    }
-    return null;
   }
 }

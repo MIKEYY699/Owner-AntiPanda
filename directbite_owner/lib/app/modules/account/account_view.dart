@@ -62,6 +62,13 @@ class AccountView extends StatelessWidget {
                       '${restaurant.etaMin}–${restaurant.etaMax} min',
                     ),
                     _link(
+                      RestaurantSection.tax,
+                      Icons.receipt_long_outlined,
+                      restaurant.taxPercent == 0
+                          ? 'No GST added'
+                          : '${restaurant.taxPercent}% added to each order',
+                    ),
+                    _link(
                       RestaurantSection.hours,
                       Icons.schedule_rounded,
                       (restaurant.opensAt ?? '').isEmpty

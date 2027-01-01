@@ -20,6 +20,7 @@ enum RestaurantSection {
   basics('Name and cuisine'),
   location('Location'),
   delivery('Delivery'),
+  tax('GST'),
   hours('Opening hours'),
   photo('Photo and offer');
 
@@ -70,6 +71,11 @@ class _RestaurantFormViewState extends State<RestaurantFormView> {
       Icons.delivery_dining_rounded,
       'How do you deliver?',
     ),
+    (
+      RestaurantSection.tax,
+      Icons.receipt_long_rounded,
+      'How much GST do you add?',
+    ),
     (RestaurantSection.hours, Icons.schedule_rounded, 'When are you open?'),
   ];
 
@@ -85,6 +91,9 @@ class _RestaurantFormViewState extends State<RestaurantFormView> {
   final _minOrder = TextEditingController(text: '500');
   final _etaMin = TextEditingController(text: '25');
   final _etaMax = TextEditingController(text: '40');
+
+  /// Empty at first, so that the owner really chooses.
+  final _tax = TextEditingController();
   final _opens = TextEditingController();
   final _closes = TextEditingController();
   final _image = TextEditingController();
@@ -108,6 +117,7 @@ class _RestaurantFormViewState extends State<RestaurantFormView> {
     _minOrder.text = '${r.minOrder}';
     _etaMin.text = '${r.etaMin}';
     _etaMax.text = '${r.etaMax}';
+    _tax.text = '${r.taxPercent}';
     _opens.text = r.opensAt ?? '';
     _closes.text = r.closesAt;
     _image.text = r.image;
@@ -120,7 +130,7 @@ class _RestaurantFormViewState extends State<RestaurantFormView> {
   void dispose() {
     for (final c in [
       _name, _fee, _minOrder, _etaMin, _etaMax, //
-      _opens, _closes, _image, _offer,
+      _tax, _opens, _closes, _image, _offer,
     ]) {
       c.dispose();
     }
@@ -146,6 +156,7 @@ class _RestaurantFormViewState extends State<RestaurantFormView> {
       'eta_min': int.parse(_etaMin.text.trim()),
       'eta_max': int.parse(_etaMax.text.trim()),
     },
+    RestaurantSection.tax => {'tax_percent': int.parse(_tax.text.trim())},
     RestaurantSection.hours => {
       'opens_at': _opens.text.trim().isEmpty ? null : _opens.text.trim(),
       'closes_at': _closes.text.trim(),
@@ -217,6 +228,7 @@ class _RestaurantFormViewState extends State<RestaurantFormView> {
             RestaurantSection.basics => _basics(),
             RestaurantSection.location => _location(),
             RestaurantSection.delivery => _delivery(),
+            RestaurantSection.tax => _gst(),
             RestaurantSection.hours => _hours(),
             RestaurantSection.photo => _photo(),
           },
@@ -414,6 +426,52 @@ class _RestaurantFormViewState extends State<RestaurantFormView> {
               },
             ),
           ),
+        ),
+      ],
+    ),
+  ];
+
+  /// The most an owner can enter, so that 160 instead of 16 is noticed.
+  static const _maxTax = 30;
+
+  List<Widget> _gst() => [
+    FormCard(
+      icon: Icons.receipt_long_outlined,
+      title: 'GST on each order',
+      detail:
+          'Added to the price of the dishes, after any discount. Customers '
+          'see it in their cart. Delivery is not taxed.',
+      children: [
+        Labeled(
+          'GST',
+          help: 'Enter 0 if you do not charge GST.',
+          child: NumberField(
+            controller: _tax,
+            hint: '16',
+            suffix: '%',
+            validator: (v) {
+              final percent = int.tryParse((v ?? '').trim());
+              if (percent == null) return 'Enter your GST, or 0 for none';
+              return percent > _maxTax ? 'Must be $_maxTax or less' : null;
+            },
+          ),
+        ),
+        ListenableBuilder(
+          listenable: _tax,
+          builder: (context, _) {
+            final percent = int.tryParse(_tax.text.trim());
+            if (percent == null || percent > _maxTax) {
+              return const SizedBox.shrink();
+            }
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Text(
+                'On dishes for ${money(1000)}, the customer pays '
+                '${money(percent * 10)} GST.',
+                style: AppText.detail,
+              ),
+            );
+          },
         ),
       ],
     ),

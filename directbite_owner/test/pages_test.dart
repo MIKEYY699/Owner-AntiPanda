@@ -20,6 +20,7 @@ import 'package:directbite_owner/app/modules/restaurant/restaurant_form_view.dar
 import 'package:directbite_owner/app/core/helpers.dart';
 import 'package:directbite_owner/app/routes/app_routes.dart';
 import 'package:directbite_owner/app/services/appearance_service.dart';
+import 'package:directbite_owner/app/widgets/notification_bell.dart';
 import 'package:directbite_owner/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -375,7 +376,7 @@ void main() {
     );
   });
 
-  testWidgets('setup asks four things in turn and keeps the answers', (
+  testWidgets('setup asks five things in turn and keeps the answers', (
     tester,
   ) async {
     await open(tester, Routes.onboarding);
@@ -415,6 +416,19 @@ void main() {
     await tester.tap(find.text('Continue'));
     await settle(tester);
 
+    await tester.tap(find.text('Continue'));
+    await settle(tester);
+    expect(find.text('Enter your GST, or 0 for none'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), '160');
+    await tester.tap(find.text('Continue'));
+    await settle(tester);
+    expect(find.text('Must be 30 or less'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), '5');
+    await settle(tester);
+    expect(find.textContaining('pays Rs 50 GST'), findsOneWidget);
+    await tester.tap(find.text('Continue'));
+    await settle(tester);
+
     await tester.tap(find.text('Create restaurant'));
     await settle(tester);
     expect(controller.created, isNull);
@@ -437,6 +451,7 @@ void main() {
       'min_order': 500,
       'eta_min': 25,
       'eta_max': 45,
+      'tax_percent': 5,
       'opens_at': null,
       'closes_at': '11:00 PM',
       'image': '',
@@ -570,6 +585,65 @@ void main() {
     await tester.tap(find.text('Add dish').last);
     await settle(tester);
     expect(repo.added.single['category_id'], 'c2');
+    await close(tester);
+  });
+
+  testWidgets('notifications show in the open app and lead to the order', (
+    tester,
+  ) async {
+    await open(tester, Routes.home);
+    final service = Get.find<NotificationService>();
+    final order = Get.find<OrdersController>().orders.first;
+    Map<String, dynamic> row(String id, String title, {bool isNew = false}) => {
+      'id': id,
+      'title': title,
+      'message': 'Details of $title',
+      'is_read': false,
+      'order_id': title == 'Approved' ? null : order.id,
+      'created_at': order.placedAt
+          .add(isNew ? Duration.zero : const Duration(minutes: 9))
+          .toIso8601String(),
+    };
+
+    // What was there at the start is not news, and a new order already rings.
+    service.receive([row('1', 'Old')]);
+    service.receive([row('2', 'New order', isNew: true), row('1', 'Old')]);
+    await settle(tester);
+    expect(find.textContaining('Details of'), findsNothing);
+    expect(service.unread, 2);
+
+    service.receive([row('3', 'Order cancelled'), ...service.items]);
+    await settle(tester);
+    expect(find.textContaining('Details of Order cancelled'), findsOneWidget);
+    await tester.tap(find.text('View'));
+    await settle(tester);
+    expect(find.byType(OrderDetailsView), findsOneWidget);
+    Get.key.currentState!.pop();
+    await settle(tester);
+
+    // News without an order opens the list, where it is only text.
+    service.receive([row('4', 'Approved'), ...service.items]);
+    await settle(tester);
+    await tester.tap(find.text('View'));
+    await settle(tester);
+    expect(find.text('Notifications'), findsOneWidget);
+    await tester.tap(find.text('Approved'));
+    await settle(tester);
+    expect(find.text('Notifications'), findsOneWidget);
+    Get.key.currentState!.pop();
+    await settle(tester);
+
+    // An alert tapped outside the app, also when Home has not opened yet.
+    final orders = Get.find<OrdersController>();
+    Get.delete<OrdersController>(force: true);
+    service.openFromPhone({'order_id': order.id});
+    await settle(tester);
+    expect(find.byType(OrderDetailsView), findsNothing);
+    Get.put(orders);
+    service.openWaiting();
+    await settle(tester);
+    expect(find.byType(OrderDetailsView), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await close(tester);
   });
 
@@ -780,7 +854,11 @@ void main() {
       await tester.tap(find.text('Continue'));
       await look('setup3');
       await tester.tap(find.text('Continue'));
+      await settle(tester);
+      await tester.enterText(find.byType(TextFormField), '16');
       await look('setup4');
+      await tester.tap(find.text('Continue'));
+      await look('setup5');
 
       final rc = Get.find<RestaurantController>();
       rc.restaurant.value = RestaurantModel.fromMap({

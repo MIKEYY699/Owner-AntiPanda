@@ -11,6 +11,7 @@ import '../offers/offers_view.dart';
 import '../orders/orders_view.dart';
 import 'app_bottom_nav.dart';
 import '../../widgets/motion.dart';
+import '../../widgets/notification_bell.dart';
 
 class HomeView extends StatefulWidget {
   const HomeView({super.key});
@@ -32,6 +33,16 @@ class _HomeViewState extends State<HomeView> {
 
   /// A tab is built when it is first opened, so it can be seen coming in.
   final _opened = <int>{};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (Get.isRegistered<NotificationService>()) {
+        Get.find<NotificationService>().openWaiting();
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -217,11 +217,8 @@ class OrdersController extends GetxController {
   }
 
   Future<void> _playRingtone() async {
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      await _orderAlertChannel.invokeMethod<void>('start');
-    } else {
-      await SystemSound.play(SystemSoundType.alert);
-    }
+    // Android keeps ringing until told to stop; iPhone plays it once.
+    await _orderAlertChannel.invokeMethod<void>('start');
   }
 
   Future<void> _stopRingtone() async {
